@@ -1,0 +1,504 @@
+import { Project } from '../engine/project.js';
+import { Scene } from '../engine/scene.js';
+import { Element } from '../engine/element.js';
+import { Player } from '../engine/player.js';
+import { AudioManager } from '../engine/audio.js';
+import { saveProjectDB } from '../engine/db.js';
+import { toast } from './components.js';
+import { buildLibrary } from './library.js';
+import { buildTimeline } from './timeline.js';
+import { buildProperties } from './properties.js';
+import { buildTransport } from './transport.js';
+import { buildTopbar } from './topbar.js';
+import { mountCanvasInteractions } from './canvasView.js';
+import { t, applyDocLang } from './i18n.js';
+
+const LS_KEY = 'scribestudio.project.v1';
+
+export class App {
+  constructor(projectData = null) {
+    if (projectData) {
+      this.project = Project.fromJSON(projectData);
+      this._freshStart = false;
+    } else {
+      const loaded = this._load();
+      this.project = loaded || new Project();
+      this._freshStart = !loaded; // brand-new session with no saved work → ask which studio
+    }
+    this.canvas = document.getElementById('canvas');
+    this.audio = new AudioManager();
+    if (this.project.audio?.src) this.audio.load(this.project.audio.src, this.project.audio.volume ?? 1);
+    this.player = new Player(this.canvas, this.project);
+    this.player.audio = this.audio;
+    this.player.renderer.setHandConfig(this.project.hand);
+    this.player.renderer.handScale = this.project.handScale ?? 0.62;
+    this._watchHand?.();
+    this.selectedId = null;
+    this.defaultColorMode = 'original'; // global: 'original' (colored) | 'mono'
+    this._autosaveTimer = null;
+  }
+
+  get scene() { return this.player.scene; }
+  get selected() { return this.scene?.elements.find((e) => e.id === this.selectedId) || null; }
+
+  mount() {
+    applyDocLang(); // set <html lang/dir> for the saved/default language before first paint
+    this.canvas.width = this.project.width;
+    this.canvas.height = this.project.height;
+    this._fitStage();
+    window.addEventListener('resize', () => { this._fitStage(); this.refreshOverlay(); });
+    // Re-fit whenever the stage container actually changes size — covers layout settling
+    // on first load (fonts, panel reflow, scrollbars) which otherwise left the board sized
+    // wrong (e.g. far too large) until the next window resize.
+    const wrap = document.getElementById('stage-wrap');
+    if (window.ResizeObserver && wrap) {
+      let raf = 0;
+      const ro = new ResizeObserver(() => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => { this._fitStage(); this.player.draw(); this.refreshOverlay(); });
+      });
+      ro.observe(wrap);
+    }
+
+    this.player.onTick = (t, dur) => this.onTick(t, dur);
+    this.player.onEnd = () => this.refreshTransport();
+    this.player.onSceneSwitch = (id) => {
+      this.selectedId = null;
+      this.refreshAll();
+    };
+
+    buildTopbar(this);
+    buildLibrary(this);
+    buildProperties(this);
+    buildTransport(this);
+    buildTimeline(this);
+    mountCanvasInteractions(this);
+
+    // Preload voiceover for the initial active scene on boot
+    const initScene = this.scene;
+    if (initScene && initScene.audio && initScene.audio.src) {
+      this.audio.loadVoiceOver(initScene.audio.src);
+    }
+
+    this.player.draw();
+    this.refreshAll();
+    this.initHistory(); // baseline snapshot so the first edit is undoable
+    this._bindKeys();
+    this._preloadFonts();
+    // load the real-handwriting engine (HarfBuzz + opentype + font) and redraw when ready
+    import('../engine/textPaths.js').then((m) => m.ensureTextEngine().then((ok) => { if (ok) this.player.draw(); }));
+    toast(t('welcome'), 'good');
+
+    // Fresh session with no saved work: ask which studio to create the project in. The choice is
+    // made once, up front, and fixes project.kind for the whole project (no switching later).
+    if (this._freshStart) this.chooseInitialStudio();
+  }
+
+  chooseInitialStudio() {
+    import('./components.js').then(({ studioChooser }) => {
+      studioChooser((kind) => {
+        this.project.kind = kind;
+        this.player.draw();
+        this.refreshAll();
+        this.scheduleAutosave();
+      }, { canCancel: false });
+    });
+  }
+
+  // Switching studio flips straight to the OTHER mode (no picker — there are only two). It still
+  // starts a brand-new empty project, since the two studios can't be mixed, so we warn first.
+  switchStudio() {
+    import('./components.js').then(({ confirmDialog }) => {
+      confirmDialog(t('switchStudioConfirm'), () => {
+        const kind = this.project.kind === 'animation' ? 'whiteboard' : 'animation';
+        this.project = new Project({ kind });
+        this.player.project = this.project;
+        this.player.setActiveScene(this.project.scenes[0].id);
+        this.selectedId = null;
+        this.canvas.width = this.project.width; this.canvas.height = this.project.height;
+        this._fitStage(); this.refreshAll(); this.player.draw();
+        this.scheduleAutosave();
+        this.initHistory(); // fresh project → fresh history
+      });
+    });
+  }
+
+  // Switch UI language: persist + flip direction, then rebuild the whole chrome so every
+  // panel re-renders with the new strings.
+  setLanguage(lang) {
+    import('./i18n.js').then(({ setLang, t }) => {
+      setLang(lang);
+
+      // Auto-translate default project/scene names if they match standard defaults
+      const defaultProjNames = ['New project', 'مشروع جديد', 'Yeni proje'];
+      if (defaultProjNames.includes(this.project.name)) {
+        this.project.name = t('defaultProject');
+      }
+      this.project.scenes.forEach((s) => {
+        const match = s.name.match(/^(Scene|مشهد|Sahne)\s+(\d+)$/);
+        if (match) {
+          s.name = `${t('scene')} ${match[2]}`;
+        }
+      });
+
+      this._topbar && this._topbar();
+      this._library && this._library();
+      this.refreshAll();
+      this._fitStage();
+      this.player.draw();
+    });
+  }
+
+  loadProject(project) {
+    this.project = project;
+    this.player.project = project;
+    
+    if (project.audio?.src) {
+      this.audio.load(project.audio.src, project.audio.volume ?? 1);
+    } else {
+      this.audio.unload();
+    }
+    
+    this.player.renderer.setHandConfig(project.hand);
+    this.player.renderer.handScale = project.handScale ?? 0.62;
+    
+    if (project.scenes && project.scenes.length) {
+      this.player.setActiveScene(project.scenes[0].id);
+    }
+    
+    this.selectedId = null;
+    this.canvas.width = project.width;
+    this.canvas.height = project.height;
+    this._fitStage();
+    
+    this.refreshAll();
+    this.scheduleAutosave();
+    this.initHistory(); // loaded/imported project starts its own history
+  }
+
+  // Canvas text only uses a web font once it is actually loaded; preload the weights
+  // we use (incl. Arabic) and redraw when ready so text isn't drawn in a fallback.
+  async _preloadFonts() {
+    if (!document.fonts) return;
+    try {
+      await Promise.all([
+        document.fonts.load('400 64px "Cairo"', 'أبجد'),
+        document.fonts.load('700 64px "Cairo"', 'أبجد'),
+        document.fonts.load('900 64px "Cairo"', 'أبجد'),
+      ]);
+      await document.fonts.ready;
+    } catch {}
+    this._fitStage(); // fonts can shift the layout; re-fit so the board isn't mis-sized
+    this.player.draw();
+    this.refreshOverlay();
+  }
+
+  _fitStage() {
+    const wrap = document.getElementById('stage-wrap');
+    const stage = document.getElementById('stage');
+    const pad = 32;
+    const availW = wrap.clientWidth - pad;
+    const availH = wrap.clientHeight - pad - 28;
+    const ar = this.project.width / this.project.height;
+    let w = availW;
+    let hh = w / ar;
+    if (hh > availH) { hh = availH; w = hh * ar; }
+    stage.style.width = `${Math.floor(w)}px`;
+    stage.style.height = `${Math.floor(hh)}px`;
+    this.displayScale = w / this.project.width;
+  }
+
+  // ---- selection ----
+  select(id) {
+    this.selectedId = id;
+    this.refreshTimeline();
+    this.refreshProperties();
+    this.refreshOverlay();
+  }
+
+  // ---- mutations ----
+  addElement(el, { select = true, center = true, forceColorMode = false } = {}) {
+    if (!forceColorMode && (el.type === 'svg' || el.type === 'shape')) el.colorMode = this.defaultColorMode;
+    if (center) { el.x = this.project.width / 2; el.y = this.project.height / 2; }
+    // Fit art onto the board in BOTH studios. Whiteboard only gently zooms the camera on each
+    // element as it's drawn (~1.0–1.3×, see renderer buildZoomKeyframes), so the art itself must
+    // still fit on the board — sizing it 2× the board made shapes overflow far past the edges.
+    // Whiteboard gets a slightly larger fraction than motion so drawn art fills the frame nicely.
+    const isMotion = this.project.kind === 'animation';
+    const maxDim = Math.min(this.project.width, this.project.height) * (isMotion ? 0.38 : 0.55);
+    const big = Math.max(el.vb[0], el.vb[1]);
+    if (el.type !== 'text' && big > 0) el.scale = maxDim / big;
+    this.scene.add(el);
+    this.player.seek(this.scene.duration()); // jump to end so new element is visible
+    if (select) this.select(el.id);
+    this.refreshAll();
+    this.scheduleAutosave();
+    toast(t('added', { name: el.name }));
+  }
+
+  updateSelected(patch, opts = {}) {
+    const el = this.selected;
+    if (!el) return;
+    Object.assign(el, patch);
+    if ('paths' in patch || 'text' in patch || 'fontSize' in patch || 'fontFamily' in patch || 'fontWeight' in patch
+      || 'italic' in patch || 'underline' in patch || 'letterSpacing' in patch || 'lineHeight' in patch) el.invalidate();
+
+    // Timing edits (speed/delay/pause/exit) change the scene duration, so keep the
+    // playhead inside the new duration and refresh the time readout + scrubber live.
+    const timingChanged = 'drawTime' in patch || 'delay' in patch || 'pause' in patch
+      || 'exit' in patch || 'exitTime' in patch || 'motion' in patch || 'spin' in patch;
+    if (timingChanged) {
+      this.player.seek(Math.min(this.player.time, this.player.duration())); // clamps + redraws
+      this.refreshTransport();
+    } else {
+      this.player.draw();
+    }
+    this.refreshTimeline();
+    this.refreshOverlay();
+    if (opts.rebuild) this.refreshProperties(); // for discrete controls (presets, toggles)
+    this.scheduleAutosave();
+  }
+
+  deleteSelected() {
+    if (!this.selectedId) return;
+    this.scene.remove(this.selectedId);
+    this.selectedId = null;
+    this.player.seek(Math.min(this.player.time, this.scene.duration()));
+    this.refreshAll();
+    this.scheduleAutosave();
+  }
+
+  duplicateSelected() {
+    const el = this.selected;
+    if (!el) return;
+    const c = new Element({ ...el.toJSON(), id: undefined, x: el.x + 30, y: el.y + 30, name: el.name + t('copySuffix') });
+    this.scene.add(c);
+    this.select(c.id);
+    this.refreshAll();
+    this.scheduleAutosave();
+  }
+
+  // ---- hand ----
+  setHand(hand) {
+    this.project.hand = hand;
+    this.player.renderer.setHandConfig(hand);
+    this._watchHand();
+    this.player.draw();
+    this.refreshProperties();
+    this.scheduleAutosave();
+  }
+
+  // update hand without rebuilding the properties panel (keeps sliders live)
+  setHandLive(hand) {
+    this.project.hand = hand;
+    this.player.renderer.setHandConfig(hand);
+    this._watchHand();
+    this.player.draw();
+    this.scheduleAutosave();
+  }
+
+  _watchHand() {
+    const img = this.player?.renderer?.hand;
+    if (img && !img.complete) img.addEventListener('load', () => this.player.draw(), { once: true });
+  }
+
+  // ---- scenes ----
+  addScene() { const s = this.project.addScene(); this.player.setActiveScene(s.id); this.selectedId = null; this.refreshAll(); this.scheduleAutosave(); }
+  switchScene(id) { this.player.setActiveScene(id); this.selectedId = null; this.refreshAll(); }
+  removeScene(id) {
+    if (this.project.removeScene(id)) {
+      if (this.player.activeSceneId === id) this.player.setActiveScene(this.project.scenes[0].id);
+      this.selectedId = null; this.refreshAll(); this.scheduleAutosave();
+    } else toast(t('cantDeleteScene'), 'danger');
+  }
+  clearAllScenes() {
+    this.project.scenes = [new Scene({ name: `${t('scene')} 1` })];
+    this.player.setActiveScene(this.project.scenes[0].id);
+    this.selectedId = null;
+    this.refreshAll();
+    this.scheduleAutosave();
+    toast(t('allScenesDeleted'), 'good');
+  }
+
+  // ---- ticks / refresh ----
+  onTick(t, dur) {
+    const seek = document.getElementById('seek-range');
+    if (seek && document.activeElement !== seek) seek.value = String((t / dur) * 1000 || 0);
+    const tl = document.getElementById('time-label');
+    if (tl) tl.textContent = `${fmt(t)} / ${fmt(dur)}`;
+    this.refreshOverlay();
+  }
+
+  // Re-tint the whole UI by studio so you always know which mode you're in: whiteboard = teal,
+  // motion graphics = purple. Setting --accent / --accent-2 cascades through every surface that
+  // uses them (buttons, play button, selection, timeline tabs, sliders, library hover, …). A
+  // data-studio attribute lets the CSS add a mode-coloured strip on the top bar as an extra cue.
+  applyStudioTheme() {
+    const isMotion = this.project.kind === 'animation';
+    const root = document.documentElement;
+    root.style.setProperty('--accent', isMotion ? '#7c5cff' : '#38d39f');
+    root.style.setProperty('--accent-2', isMotion ? '#b45cff' : '#2bb6c9');
+    root.setAttribute('data-studio', isMotion ? 'motion' : 'whiteboard');
+  }
+
+  refreshAll() {
+    this.applyStudioTheme(); // keep the mode colour theme in sync with the current project
+    this._topbar && this._topbar(); // keep the studio badge / switch button in sync
+    this.refreshTimeline();
+    this.refreshProperties();
+    this.refreshTransport();
+    this.refreshOverlay();
+    this.refreshMeta();
+  }
+  refreshTimeline() { this._timeline && this._timeline(); }
+  refreshProperties() { this._properties && this._properties(); }
+  refreshTransport() { this._transport && this._transport(); }
+  refreshOverlay() { this._overlay && this._overlay(); }
+  refreshMeta() {
+    const m = document.getElementById('stage-meta');
+    if (!m) return;
+    m.innerHTML = '';
+    const total = this.project.totalDuration();
+    m.append(
+      span(`${this.project.width}×${this.project.height}`),
+      span(t('elementsCount', { n: this.scene?.elements.length || 0 })),
+      span(t('scenesCount', { n: this.project.scenes.length })),
+      span(t('totalDuration', { dur: fmt(total) })),
+    );
+  }
+
+  // ---- history (undo / redo) ----
+  // A stack of full-project snapshots. Every mutation funnels through scheduleAutosave(), so we
+  // record there — debounced, which naturally coalesces a continuous gesture (dragging an element,
+  // sliding a value) into ONE undoable step instead of dozens. index points at the current state;
+  // undo/redo just walk it. Snapshots are JSON strings so restoring is a clean Project.fromJSON.
+  initHistory() {
+    this._hist = { stack: [this._snapshot()], index: 0, limit: 50, timer: null };
+    this._refreshHistoryUI();
+  }
+  _snapshot() {
+    return { p: JSON.stringify(this.project.toJSON()), sel: this.selectedId, scene: this.player.activeSceneId };
+  }
+  _recordHistory() {
+    if (!this._hist) return;
+    clearTimeout(this._hist.timer);
+    this._hist.timer = setTimeout(() => this._commitHistory(), 450);
+  }
+  _commitHistory() {
+    const h = this._hist;
+    if (!h) return;
+    clearTimeout(h.timer); h.timer = null;
+    const snap = this._snapshot();
+    if (h.stack[h.index] && h.stack[h.index].p === snap.p) return; // nothing structural changed
+    h.stack = h.stack.slice(0, h.index + 1); // a new edit after undo discards the redo branch
+    h.stack.push(snap);
+    if (h.stack.length > h.limit + 1) h.stack.shift();
+    h.index = h.stack.length - 1;
+    this._refreshHistoryUI();
+  }
+  canUndo() { return !!this._hist && (this._hist.timer ? this._hist.index >= 0 : this._hist.index > 0); }
+  canRedo() { return !!this._hist && !this._hist.timer && this._hist.index < this._hist.stack.length - 1; }
+  undo() {
+    if (!this._hist) return;
+    this._commitHistory(); // flush any pending coalesced edit first
+    const h = this._hist;
+    if (h.index <= 0) return;
+    h.index--;
+    this._restoreSnapshot(h.stack[h.index]);
+  }
+  redo() {
+    const h = this._hist;
+    if (!h || h.index >= h.stack.length - 1) return;
+    h.index++;
+    this._restoreSnapshot(h.stack[h.index]);
+  }
+  _restoreSnapshot(snap) {
+    this.project = Project.fromJSON(snap.p);
+    this.player.project = this.project;
+    const scene = this.project.scenes.find((s) => s.id === snap.scene) || this.project.scenes[0];
+    this.player.setActiveScene(scene.id);
+    this.player.renderer.setHandConfig(this.project.hand);
+    this.player.renderer.handScale = this.project.handScale ?? 0.62;
+    this.selectedId = this.scene?.elements.some((e) => e.id === snap.sel) ? snap.sel : null;
+    this.canvas.width = this.project.width; this.canvas.height = this.project.height;
+    this._fitStage();
+    this.refreshAll();
+    this.player.draw();
+    this.save(true); // persist the restored state without touching history
+    this._refreshHistoryUI();
+  }
+  _refreshHistoryUI() { this._topbar && this._topbar(); }
+
+  // ---- persistence ----
+  scheduleAutosave() {
+    clearTimeout(this._autosaveTimer);
+    this._autosaveTimer = setTimeout(() => this.save(true), 800);
+    this._recordHistory(); // capture this change for undo (debounced → coalesces gestures)
+  }
+  save(silent = false) {
+    try {
+      this.project.audio = this.audio.el ? { name: this.project.audio?.name || t('audioDefaultName'), src: this.audio.el.src, volume: this.audio.volume } : null;
+      const projJSON = this.project.toJSON();
+      
+      // Save to LocalStorage (sync backup, might fail due to quota)
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify(projJSON));
+      } catch (err) {
+        console.warn('LocalStorage save failed (likely quota exceeded):', err);
+      }
+
+      // Save to IndexedDB (asynchronous primary storage, practically unlimited)
+      saveProjectDB(LS_KEY, projJSON)
+        .then(() => {
+          if (!silent) toast(t('saved'), 'good');
+        })
+        .catch((err) => {
+          console.error('IndexedDB save failed:', err);
+          if (!silent) toast(t('saveFailed'), 'danger');
+        });
+    } catch (e) {
+      if (!silent) toast(t('saveFailed'), 'danger');
+    }
+  }
+  _load() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (raw) {
+        const proj = Project.fromJSON(raw);
+        // Translate default names on initial load if they match defaults
+        const defaultProjNames = ['New project', 'مشروع جديد', 'Yeni proje'];
+        if (defaultProjNames.includes(proj.name)) {
+          proj.name = t('defaultProject');
+        }
+        proj.scenes.forEach((s) => {
+          const match = s.name.match(/^(Scene|مشهد|Sahne)\s+(\d+)$/);
+          if (match) {
+            s.name = `${t('scene')} ${match[2]}`;
+          }
+        });
+        return proj;
+      }
+    } catch {}
+    return null;
+  }
+
+  _bindKeys() {
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.code === 'Space') { e.preventDefault(); this.player.toggle(); this.refreshTransport(); }
+      if (e.key === 'Delete' || e.key === 'Backspace') { if (this.selectedId) { e.preventDefault(); this.deleteSelected(); } }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicateSelected(); }
+      // Undo / Redo — ⌘Z / ⌘⇧Z (and ⌘Y for Windows-style redo)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); }
+    });
+  }
+}
+
+function fmt(s) {
+  s = Math.max(0, s || 0);
+  const m = Math.floor(s / 60); const sec = Math.floor(s % 60); const cs = Math.floor((s * 100) % 100);
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+function span(t) { const s = document.createElement('span'); s.textContent = t; return s; }

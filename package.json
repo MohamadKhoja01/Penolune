@@ -1,0 +1,26 @@
+{
+  "name": "penolune",
+  "version": "1.0.0",
+  "description": "Penolune — a complete whiteboard-style animation studio in the browser",
+  "type": "module",
+  "license": "MIT",
+  "author": "Mohamad Khoja",
+  "keywords": [
+    "whiteboard",
+    "animation",
+    "videoscribe",
+    "svg",
+    "canvas",
+    "vite"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "serve": "node server/standalone.mjs",
+    "start": "vite build && node server/standalone.mjs"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

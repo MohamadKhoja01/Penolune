@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Penolune — استوديو الرسوم التوضيحية</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" />
+  <link rel="stylesheet" href="/src/styles.css" />
+  <!-- Favicon inlined as a data URI so the tab logo shows no matter how the app is opened
+       (Vite dev server, `npm run preview`, the built dist/, or a plain file:// double-click).
+       An absolute "/favicon.svg" path only resolves under the dev server, which is why the
+       logo was missing when opening the app any other way. -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CiAgPCEtLSBTb2xpZCB3aGl0ZSBiYWNrZ3JvdW5kIHNvIGl0IGlzIHBlcmZlY3RseSB2aXNpYmxlIG9uIGRhcmsgYnJvd3NlciB0YWJzIC0tPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjZmZmZmZmIiAvPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzFmMjkzMyIgc3Ryb2tlLXdpZHRoPSI0LjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cmVjdCB4PSI2IiB5PSIxNCIgd2lkdGg9IjQ0IiBoZWlnaHQ9IjM0IiByeD0iNSIgZmlsbD0iI2ZmZmZmZiIgLz4KICAgIDxwYXRoIGQ9Ik0xMiAzMSBDIDE4IDIyLCAyNiAzOCwgMzYgMjkiIHN0cm9rZT0iIzFmMjkzMyIgc3Ryb2tlLXdpZHRoPSI1IiAvPgogICAgPHBhdGggZD0iTTQyIDE4IEwzOCAyNCBMNDUgMjMgWiIgZmlsbD0iIzFmMjkzMyIgLz4KICAgIDxwYXRoIGQ9Ik00MiAxOCBMNTIgOCBDIDUzLjUgNi41LCA1NiA2LjUsIDU3LjUgOCBDIDU5IDkuNSwgNTkgMTIsIDU3LjUgMTMuNSBMNDUgMjMiIGZpbGw9IiNmZmZmZmYiIC8+CiAgICA8cGF0aCBkPSJNNTMuNSAxMiBMNTYuNSAxNSIgLz4KICA8L2c+Cjwvc3ZnPgo=" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true" style="display: inline-flex; width: 52px; height: 52px; align-items: center; justify-content: center;">
+          <svg viewBox="0 0 64 64" width="48" height="48" xmlns="http://www.w3.org/2000/svg">
+            <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="14" width="44" height="34" rx="5" />
+              <path d="M12 31 C 18 22, 26 38, 36 29" stroke="currentColor" stroke-width="5" />
+              <path d="M42 18 L38 24 L45 23 Z" fill="currentColor" />
+              <path d="M42 18 L52 8 C 53.5 6.5, 56 6.5, 57.5 8 C 59 9.5, 59 12, 57.5 13.5 L45 23" />
+              <path d="M53.5 12 L56.5 15" />
+            </g>
+          </svg>
+        </span>
+        <div>
+          <h1>Penolune</h1>
+          <small id="brand-tagline">استوديو رسوم الوايت بورد</small>
+        </div>
+      </div>
+      <div class="topbar-actions" id="topbar-actions"></div>
+    </header>
+
+    <!-- Main layout -->
+    <main class="layout">
+      <!-- Left: asset library -->
+      <aside class="panel panel-left" id="library-panel"></aside>
+
+      <!-- Center: canvas + transport + timeline -->
+      <section class="center">
+        <div class="stage-wrap" id="stage-wrap">
+          <div class="stage" id="stage">
+            <canvas id="canvas"></canvas>
+            <div class="overlay" id="overlay"></div>
+          </div>
+          <div class="stage-meta" id="stage-meta"></div>
+        </div>
+        <div class="transport" id="transport"></div>
+        <div class="timeline" id="timeline"></div>
+      </section>
+
+      <!-- Right: properties -->
+      <aside class="panel panel-right" id="properties-panel"></aside>
+    </main>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# Local Claude Code settings (machine-specific)
+.claude/settings.local.json
+

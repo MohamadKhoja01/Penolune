@@ -1,0 +1,157 @@
+// Server-side (Node) Microsoft Edge neural TTS. Runs inside the Vite dev server so it can set the
+// Origin / User-Agent headers the service expects — which a BROWSER WebSocket cannot set, and which
+// is why calling the endpoint straight from the browser fails and falls back to a robotic voice.
+// Returns an MP3 Buffer.
+//
+// IMPORTANT: this speaks over a WebSocket handshake built BY HAND on a raw TLS socket instead of
+// Node's global (undici) WebSocket, for two reasons:
+//   1. Microsoft validates a Sec-MS-GEC security token AND the reported Edge version. When the
+//      version falls behind, the service answers 403 Forbidden — so GEC_VERSION / the User-Agent
+//      must track a reasonably current Edge build (bump both together when 403s reappear).
+//   2. undici's WebSocket (Node 20-24) throws an opaque TypeError while processing a non-101
+//      handshake response, hiding the real 403 and surfacing only "websocket error: unreachable".
+// Talking to the socket directly gives us the true HTTP status and works on any Node version.
+
+import tls from 'node:tls';
+import crypto from 'node:crypto';
+
+const TRUSTED = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+const HOST = 'speech.platform.bing.com';
+const WS_PATH = '/consumer/speech/synthesize/readaloud/edge/v1';
+// Reported Edge build. Microsoft rejects stale versions with 403; keep this current (Edge 133+).
+const CHROMIUM_VERSION = '133.0.3065.82';
+const GEC_VERSION = `1-${CHROMIUM_VERSION}`;
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
+  + `Chrome/${CHROMIUM_VERSION.split('.')[0]}.0.0.0 Safari/537.36 Edg/${CHROMIUM_VERSION.split('.')[0]}.0.0.0`;
+const OUTPUT_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
+
+export const EDGE_VOICES = {
+  ar: { locale: 'ar-SA', name: 'HamedNeural' },   // female: ZariyahNeural
+  en: { locale: 'en-US', name: 'GuyNeural' },      // female: AriaNeural
+  tr: { locale: 'tr-TR', name: 'AhmetNeural' },    // female: EmelNeural
+};
+
+// Sec-MS-GEC token: current time in Windows file-time ticks (100 ns units since 1601), floored to
+// the nearest 5-minute boundary, concatenated with the trusted token, SHA-256, upper hex.
+function gecToken(nowMs = Date.now()) {
+  let ticks = (nowMs / 1000 + 11644473600) * 1e7;
+  ticks -= ticks % 3_000_000_000;
+  return crypto.createHash('sha256').update(String(ticks) + TRUSTED).digest('hex').toUpperCase();
+}
+const uuid = () => crypto.randomUUID().replace(/-/g, '');
+const escapeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+
+// Encode one masked client WebSocket frame (RFC 6455 §5). Clients MUST mask; opcode 0x1 = text.
+function encodeFrame(payload, opcode = 0x1) {
+  const data = Buffer.from(payload);
+  const len = data.length;
+  const mask = crypto.randomBytes(4);
+  let header;
+  if (len < 126) {
+    header = Buffer.from([0x80 | opcode, 0x80 | len]);
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x80 | opcode; header[1] = 0x80 | 126; header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x80 | opcode; header[1] = 0x80 | 127;
+    header.writeUInt32BE(0, 2); header.writeUInt32BE(len, 6);
+  }
+  const masked = Buffer.alloc(len);
+  for (let i = 0; i < len; i++) masked[i] = data[i] ^ mask[i % 4];
+  return Buffer.concat([header, mask, masked]);
+}
+
+// Synthesize `text` → MP3 Buffer. Rejects on any failure (403, blocked network, timeout, no audio).
+export function edgeTTSNode(text, lang = 'en', opts = {}) {
+  return new Promise((resolve, reject) => {
+    const voice = opts.voice || EDGE_VOICES[lang] || EDGE_VOICES.en;
+    const voiceName = `Microsoft Server Speech Text to Speech Voice (${voice.locale}, ${voice.name})`;
+    const path = `${WS_PATH}?TrustedClientToken=${TRUSTED}&Sec-MS-GEC=${gecToken()}`
+      + `&Sec-MS-GEC-Version=${GEC_VERSION}&ConnectionId=${uuid()}`;
+    const wsKey = crypto.randomBytes(16).toString('base64');
+
+    const chunks = [];
+    let handshook = false;
+    let buf = Buffer.alloc(0);
+    let done = false;
+
+    const sock = tls.connect(443, HOST, { servername: HOST }, () => {
+      sock.write(
+        `GET ${path} HTTP/1.1\r\n`
+        + `Host: ${HOST}\r\n`
+        + 'Upgrade: websocket\r\n'
+        + 'Connection: Upgrade\r\n'
+        + `Sec-WebSocket-Key: ${wsKey}\r\n`
+        + 'Sec-WebSocket-Version: 13\r\n'
+        + 'Origin: chrome-extension://jdiccldimpahdcmmkkimgheojfhoglja\r\n'
+        + `User-Agent: ${USER_AGENT}\r\n`
+        + 'Pragma: no-cache\r\nCache-Control: no-cache\r\n\r\n',
+      );
+    });
+
+    const finish = (err) => {
+      if (done) return; done = true;
+      try { sock.destroy(); } catch {}
+      if (err && !chunks.length) return reject(err);
+      if (!chunks.length) return reject(new Error('no audio received'));
+      resolve(Buffer.concat(chunks));
+    };
+
+    const sendRequest = () => {
+      sock.write(encodeFrame(
+        `X-Timestamp:${new Date().toString()}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n`
+        + `{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"${OUTPUT_FORMAT}"}}}}`,
+      ));
+      const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${voice.locale}'>`
+        + `<voice name='${voiceName}'><prosody rate='${opts.rate || '+0%'}' pitch='${opts.pitch || '+0Hz'}'>`
+        + `${escapeXml(text)}</prosody></voice></speak>`;
+      sock.write(encodeFrame(
+        `X-RequestId:${uuid()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${new Date().toString()}\r\nPath:ssml\r\n\r\n${ssml}`,
+      ));
+    };
+
+    // Parse whatever complete server frames sit in `buf` (server→client frames are never masked).
+    const parseFrames = () => {
+      while (buf.length >= 2) {
+        const opcode = buf[0] & 0x0f;
+        const masked = buf[1] & 0x80;
+        let len = buf[1] & 0x7f;
+        let offset = 2;
+        if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); offset = 4; }
+        else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); offset = 10; }
+        if (masked) offset += 4;
+        if (buf.length < offset + len) return; // wait for the rest of this frame
+        const payload = buf.slice(offset, offset + len);
+        buf = buf.slice(offset + len);
+        if (opcode === 0x2) {
+          // Binary audio: [uint16 BE headerLen][header][mp3 bytes]
+          const headerLen = payload.readUInt16BE(0);
+          if (2 + headerLen <= payload.length) chunks.push(payload.slice(2 + headerLen));
+        } else if (opcode === 0x1) {
+          if (payload.toString().includes('Path:turn.end')) return finish(null);
+        } else if (opcode === 0x8) {
+          return finish(null); // close
+        }
+      }
+    };
+
+    sock.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (!handshook) {
+        const i = buf.indexOf('\r\n\r\n');
+        if (i < 0) return; // headers not complete yet
+        const statusLine = buf.slice(0, buf.indexOf('\r\n')).toString();
+        if (!statusLine.includes('101')) return finish(new Error(`handshake rejected: ${statusLine.trim()}`));
+        handshook = true;
+        buf = buf.slice(i + 4);
+        sendRequest();
+      }
+      parseFrames();
+    });
+    sock.on('error', (e) => finish(new Error('socket error: ' + (e?.message || 'unreachable'))));
+    sock.on('close', () => finish(new Error('closed before completion')));
+    setTimeout(() => finish(new Error('timeout')), 15000);
+  });
+}

@@ -1,0 +1,176 @@
+import { Project } from '../engine/project.js';
+import { Exporter } from '../engine/exporter.js';
+import { h, icon, toast, modal, confirmDialog, menu, studioChooser } from './components.js';
+import { download } from '../engine/util.js';
+import { t, LANGS, getLang, setLang } from './i18n.js';
+
+export function buildTopbar(app) {
+  const root = document.getElementById('topbar-actions');
+
+  function render() {
+    root.innerHTML = '';
+    // Keep the two everyday actions visible; tuck the rest into a tidy "File" menu so the
+    // top bar stays uncluttered. A language menu lets the whole UI switch live.
+    root.append(
+      langMenu(app),
+      h('button', { class: 'btn', onClick: () => newProject(app) }, icon('file-plus'), t('newProject')),
+      undoRedo(app),
+      studioControls(app),
+      h('button', { class: 'btn', onClick: () => app.save() }, icon('save'), t('save')),
+      menu(h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, icon('folder'), t('file'), '▾'), [
+        { icon: 'folder', label: t('importProject'), onClick: () => importProject(app) },
+        '-',
+        { icon: 'download', label: t('exportJSON'), onClick: () => exportJSON(app) },
+        { icon: 'image', label: t('savePng'), onClick: () => exportPNG(app) },
+      ]),
+      h('button', { 
+        class: 'btn', 
+        style: { border: '1px dashed var(--accent)', color: 'var(--accent)', marginRight: '4px' }, 
+        onClick: () => {
+          import('./aiPanel.js').then((m) => m.showAiPanel(app));
+        } 
+      }, icon('wand'), t('aiDirector')),
+      h('button', { class: 'btn primary', onClick: () => exportVideo(app) }, icon('video'), t('exportVideo')),
+    );
+  }
+
+  app._topbar = render;
+  render();
+}
+
+// Undo / Redo pair. Disabled state reflects the app's history stack; the topbar re-renders after
+// every edit (via app._refreshHistoryUI → _topbar) so the buttons stay in sync automatically.
+function undoRedo(app) {
+  const btn = (name, can, onClick, title) => h('button', {
+    class: 'btn icon', title, disabled: can ? undefined : true,
+    onClick: () => { if (can) onClick(); },
+  }, icon(name, 16));
+  return h('span', { style: { display: 'inline-flex', gap: '4px' } },
+    btn('undo', app.canUndo(), () => app.undo(), t('undo')),
+    btn('redo', app.canRedo(), () => app.redo(), t('redo')),
+  );
+}
+
+// Current-studio badge (color-coded so the two modes are instantly distinguishable) plus a
+// compact button to switch mode (which starts a fresh project — confirmed inside switchStudio).
+function studioControls(app) {
+  const isAnim = app.project.kind === 'animation';
+  const tint = isAnim ? '124,92,255' : '56,211,159'; // purple = motion, teal = whiteboard
+  const badge = h('span', {
+    style: {
+      display: 'inline-flex', alignItems: 'center', gap: '6px',
+      padding: '5px 11px', borderRadius: '999px', fontSize: '12px', fontWeight: '700',
+      background: `rgba(${tint},0.16)`, color: `rgb(${tint})`, border: `1px solid rgba(${tint},0.45)`,
+    },
+    title: isAnim ? t('motionModeHint') : t('whiteboardModeHint'),
+  }, icon(isAnim ? 'video' : 'type', 14), isAnim ? t('modeMotion') : t('modeWhiteboard'));
+
+  const switchBtn = h('button', { class: 'btn', title: isAnim ? t('switchToWhiteboard') : t('switchToMotion'),
+    onClick: () => app.switchStudio() }, icon('rotate', 15), t('switchStudioShort'));
+
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', marginInlineEnd: '4px' } }, badge, switchBtn);
+}
+
+// Language picker. Switching re-renders every panel and flips RTL/LTR via the app.
+function langMenu(app) {
+  const current = LANGS.find(([v]) => v === getLang());
+  return menu(h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, icon('globe', 16), current ? current[1] : 'Language', '▾'),
+    LANGS.map(([v, label]) => ({ label, onClick: () => app.setLanguage(v) })));
+}
+
+function newProject(app) {
+  confirmDialog(t('newProjectConfirm'), () => {
+    // Pick the studio up front — the project's kind is fixed at creation and can't be switched.
+    studioChooser((kind) => {
+      app.project = new Project({ kind });
+      app.player.project = app.project;
+      app.player.setActiveScene(app.project.scenes[0].id);
+      app.selectedId = null;
+      app.canvas.width = app.project.width; app.canvas.height = app.project.height;
+      app._fitStage(); app.refreshAll(); app.player.draw();
+      app.initHistory(); // brand-new project → fresh, empty history
+      toast(t('newProjectToast'));
+    });
+  });
+}
+
+function exportJSON(app) {
+  const blob = new Blob([JSON.stringify(app.project.toJSON(), null, 2)], { type: 'application/json' });
+  download(`${app.project.name || 'penolune'}.json`, blob);
+  toast(t('jsonExported'));
+}
+
+function importProject(app) {
+  const input = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });
+  document.body.appendChild(input);
+  input.addEventListener('change', () => {
+    const f = input.files[0]; input.remove();
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        app.project = Project.fromJSON(r.result);
+        app.player.project = app.project;
+        app.player.setActiveScene(app.project.scenes[0].id);
+        app.player.renderer.setHandConfig(app.project.hand);
+        app.player.renderer.handScale = app.project.handScale ?? 0.62;
+        app._watchHand();
+        if (app.project.audio?.src) app.audio.load(app.project.audio.src, app.project.audio.volume ?? 1);
+        app.selectedId = null;
+        app.canvas.width = app.project.width; app.canvas.height = app.project.height;
+        app._fitStage(); app.refreshAll(); app.player.draw();
+        toast(t('projectImported'), 'good');
+      } catch (e) { toast(t('invalidFile'), 'danger'); }
+    };
+    r.readAsText(f);
+  });
+  input.click();
+}
+
+function exportPNG(app) {
+  const a = document.createElement('a');
+  a.href = app.canvas.toDataURL('image/png');
+  a.download = `${app.scene.name || 'frame'}.png`;
+  a.click();
+  toast(t('frameSaved'));
+}
+
+async function exportVideo(app) {
+  if (!Exporter.supported()) { toast(t('videoUnsupported'), 'danger'); return; }
+  app.player.pause();
+
+  const bar = h('div', { style: { height: '10px', background: 'var(--bg-3)', borderRadius: '6px', overflow: 'hidden', marginTop: '6px' } });
+  const fill = h('div', { style: { height: '100%', width: '0%', background: 'linear-gradient(90deg,var(--accent),var(--accent-2))', transition: 'width .1s' } });
+  bar.appendChild(fill);
+  const label = h('div', { style: { fontSize: '13px', color: 'var(--text-dim)', marginTop: '8px' } }, t('recordingRealtime'));
+  const body = h('div', {},
+    h('p', { style: { fontSize: '13px', color: 'var(--text-dim)' } }, t('exportSummary', { n: app.project.scenes.length, dur: fmt(app.project.totalDuration()) })),
+    bar, label,
+  );
+  const backdrop = h('div', { class: 'modal-backdrop' });
+  backdrop.appendChild(h('div', { class: 'modal' }, h('h2', {}, t('exportVideoTitle')), body));
+  document.body.appendChild(backdrop);
+
+  try {
+    const exporter = new Exporter(app.project, app.audio);
+    const blob = await exporter.export({
+      onProgress: (p) => { fill.style.width = `${Math.round(p * 100)}%`; },
+    });
+    label.textContent = t('exportDone');
+    download(`${app.project.name || 'penolune'}.webm`, blob);
+    setTimeout(() => backdrop.remove(), 700);
+    toast(t('videoExported'), 'good');
+  } catch (e) {
+    console.error(e);
+    backdrop.remove();
+    toast(t('exportFailed', { msg: e.message }), 'danger');
+  } finally {
+    app.player.draw();
+  }
+}
+
+function fmt(s) {
+  s = Math.max(0, s || 0);
+  const m = Math.floor(s / 60); const sec = Math.floor(s % 60);
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
