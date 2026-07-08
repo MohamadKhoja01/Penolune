@@ -4,6 +4,7 @@
 // clean whiteboard-style icons.
 import { parseSVG } from '../engine/svgImport.js';
 import { loadIndex, saveIndex } from '../engine/db.js';
+import { translateArabicIcon, hasArabic } from './arDict.js';
 
 const API = 'https://api.iconify.design';
 
@@ -277,11 +278,14 @@ export async function browseIcons(kind, label) {
 // Typed search: remote (semantic) results first, then every LOCAL name match the remote search
 // missed — so a query is never limited to the API's shortlist.
 export async function searchCombined(query, kind, limit = 400) {
+  // Arabic queries (the icon names are English-only) get mapped to their English keyword first,
+  // so «قطة» searches "cat" instead of returning nothing. Non-Arabic/unknown input is unchanged.
+  const q = hasArabic(query) ? translateArabicIcon(query) : query;
   const [remote, all] = await Promise.all([
-    searchIcons(query, kind, Math.min(limit, 200)).catch(() => []),
+    searchIcons(q, kind, Math.min(limit, 200)).catch(() => []),
     getAllIcons(kind).catch(() => []),
   ]);
-  const words = String(query || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+  const words = String(q || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
   const local = words.length ? all.filter((id) => {
     const name = id.split(':')[1] || '';
     return words.every((w) => name.includes(w));
