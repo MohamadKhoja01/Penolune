@@ -2,7 +2,7 @@
 // lightweight index (thumbnails + metadata) so it opens instantly, and re-renders in place after
 // every mutation. Creating a new project here saves the current one first, so nothing is ever lost.
 import { h, icon, toast, confirmDialog, studioChooser } from './components.js';
-import { getIndex, getCurrentId, deleteProject, renameProject, saveProject } from '../data/projectStore.js';
+import { getIndex, getCurrentId, deleteProject, renameProject, saveProject, getBackups } from '../data/projectStore.js';
 import { Project } from '../engine/project.js';
 import { uid } from '../engine/util.js';
 import { t } from './i18n.js';
@@ -71,6 +71,7 @@ function card(app, p, isCurrent, close, rerender) {
   const actions = h('div', { style: { display: 'flex', gap: '4px', marginTop: '6px' } },
     iconBtn('edit', t('rename'), () => startRename(nameEl, p, rerender)),
     iconBtn('copy', t('duplicate'), () => duplicate(p, rerender)),
+    iconBtn('clock', t('backups'), () => showBackups(app, p, close)),
     iconBtn('trash', t('delete'), () => remove(app, p, isCurrent, close, rerender), true),
   );
 
@@ -117,6 +118,28 @@ function remove(app, p, isCurrent, close, rerender) {
     }
     rerender();
   });
+}
+
+// Backup history for one project: pick a 5-minute snapshot to roll back to after a fatal mistake.
+async function showBackups(app, p, closeGallery) {
+  const list = await getBackups(p.id);
+  const backdrop = h('div', { class: 'modal-backdrop' });
+  const close = () => backdrop.remove();
+  const rows = list.length
+    ? list.map((b) => h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '8px 0', borderBottom: '1px solid var(--border, rgba(255,255,255,0.08))' } },
+        h('span', { style: { fontSize: '13px' } }, `🕘 ${fmtDate(b.ts)} · ${b.data.scenes?.length || 0} ${t('scenesWord')}`),
+        h('button', { class: 'btn small primary', onClick: async () => {
+          await saveProject(b.data, p.thumb);      // overwrite the project record with this snapshot
+          await app.openProjectId(p.id);           // load it
+          close(); closeGallery();
+          toast(t('restored'), 'good');
+        } }, t('restore'))))
+    : [h('p', { style: { color: 'var(--text-dim)', textAlign: 'center' } }, t('noBackups'))];
+  backdrop.appendChild(h('div', { class: 'modal', style: { maxWidth: '460px', width: '90vw' } },
+    h('h2', {}, t('backups')), h('div', { style: { maxHeight: '50vh', overflowY: 'auto' } }, ...rows),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onClick: close }, t('close')))));
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  document.body.appendChild(backdrop);
 }
 
 // New project from the gallery: save the current one first (no destructive replace), then let the

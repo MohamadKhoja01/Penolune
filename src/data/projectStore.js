@@ -51,6 +51,24 @@ export async function deleteProject(id) {
   return list;
 }
 
+// ── Periodic backups ─────────────────────────────────────────────────────────────────────────
+// A rolling ring of recent snapshots per project (newest first, capped), so a fatal mistake can be
+// rolled back even after autosave has overwritten the main record. Stored under backups:<id>.
+const MAX_BACKUPS = 10;
+export async function pushBackup(projJSON) {
+  if (!projJSON?.id) return;
+  const key = `backups:${projJSON.id}`;
+  const list = (await loadMeta(key).catch(() => null)) || [];
+  // Skip if the newest backup is byte-identical (nothing changed since last tick).
+  const snap = JSON.stringify(projJSON);
+  if (list[0] && JSON.stringify(list[0].data) === snap) return;
+  list.unshift({ ts: Date.now(), data: projJSON });
+  await saveMeta(key, list.slice(0, MAX_BACKUPS));
+}
+export async function getBackups(id) {
+  return (await loadMeta(`backups:${id}`).catch(() => null)) || [];
+}
+
 export async function renameProject(id, name) {
   const list = await getIndex();
   const e = list.find((x) => x.id === id);

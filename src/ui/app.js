@@ -3,7 +3,7 @@ import { Scene } from '../engine/scene.js';
 import { Element } from '../engine/element.js';
 import { Player } from '../engine/player.js';
 import { AudioManager } from '../engine/audio.js';
-import { saveProject, loadProject, setCurrentId } from '../data/projectStore.js';
+import { saveProject, loadProject, setCurrentId, pushBackup } from '../data/projectStore.js';
 import { toast } from './components.js';
 import { buildLibrary } from './library.js';
 import { buildTimeline } from './timeline.js';
@@ -93,6 +93,10 @@ export class App {
     // made once, up front, and fixes project.kind for the whole project (no switching later).
     if (this._freshStart) this.chooseInitialStudio();
     else this._notifyLegacyAudio();
+
+    // Rolling safety-net backups every 5 minutes (a fatal mistake can be rolled back from the
+    // gallery even after autosave overwrote the main record). Skips no-op ticks internally.
+    this._backupTimer = setInterval(() => { try { pushBackup(this.project.toJSON()); } catch {} }, 5 * 60 * 1000);
   }
 
   chooseInitialStudio() {
