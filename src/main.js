@@ -1,10 +1,10 @@
 import { App } from './ui/app.js';
-import { loadProjectDB } from './engine/db.js';
+import { resolveInitialProject } from './data/projectStore.js';
 
 window.addEventListener('DOMContentLoaded', async () => {
   let projectData = null;
   try {
-    projectData = await loadProjectDB('scribestudio.project.v1');
+    projectData = await resolveInitialProject(); // last-open project, migrating the legacy slot once
   } catch (e) {
     console.warn('Failed to load project from IndexedDB:', e);
   }

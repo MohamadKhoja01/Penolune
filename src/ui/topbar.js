@@ -1,6 +1,6 @@
 import { Project } from '../engine/project.js';
 import { Exporter } from '../engine/exporter.js';
-import { h, icon, toast, modal, confirmDialog, menu, studioChooser } from './components.js';
+import { h, icon, toast, modal, menu, studioChooser } from './components.js';
 import { download } from '../engine/util.js';
 import { t, LANGS, getLang, setLang } from './i18n.js';
 
@@ -13,6 +13,7 @@ export function buildTopbar(app) {
     // top bar stays uncluttered. A language menu lets the whole UI switch live.
     root.append(
       langMenu(app),
+      h('button', { class: 'btn', title: t('myProjects'), onClick: () => import('./projects.js').then((m) => m.showProjects(app)) }, icon('grid'), t('myProjects')),
       h('button', { class: 'btn', onClick: () => newProject(app) }, icon('file-plus'), t('newProject')),
       undoRedo(app),
       studioControls(app),
@@ -78,19 +79,22 @@ function langMenu(app) {
     LANGS.map(([v, label]) => ({ label, onClick: () => app.setLanguage(v) })));
 }
 
+// New project is non-destructive now: the current project is saved to the gallery first, so
+// "New" never wipes work — it just starts a fresh project alongside it.
 function newProject(app) {
-  confirmDialog(t('newProjectConfirm'), () => {
-    // Pick the studio up front — the project's kind is fixed at creation and can't be switched.
-    studioChooser((kind) => {
-      app.project = new Project({ kind });
-      app.player.project = app.project;
-      app.player.setActiveScene(app.project.scenes[0].id);
-      app.selectedId = null;
-      app.canvas.width = app.project.width; app.canvas.height = app.project.height;
-      app._fitStage(); app.refreshAll(); app.player.draw();
-      app.initHistory(); // brand-new project → fresh, empty history
-      toast(t('newProjectToast'));
-    });
+  app.save(true);
+  // Pick the studio up front — the project's kind is fixed at creation and can't be switched.
+  studioChooser((kind) => {
+    app.project = new Project({ kind });
+    app.player.project = app.project;
+    app.player.setActiveScene(app.project.scenes[0].id);
+    app.audio.unload();
+    app.selectedId = null;
+    app.canvas.width = app.project.width; app.canvas.height = app.project.height;
+    app._fitStage(); app.refreshAll(); app.player.draw();
+    app.initHistory(); // brand-new project → fresh, empty history
+    app.save(true); // register the new project in the gallery index immediately
+    toast(t('newProjectToast'));
   });
 }
 

@@ -3,7 +3,7 @@ import { Scene } from '../engine/scene.js';
 import { Element } from '../engine/element.js';
 import { Player } from '../engine/player.js';
 import { AudioManager } from '../engine/audio.js';
-import { saveProjectDB } from '../engine/db.js';
+import { saveProject, loadProject, setCurrentId } from '../data/projectStore.js';
 import { toast } from './components.js';
 import { buildLibrary } from './library.js';
 import { buildTimeline } from './timeline.js';
@@ -439,19 +439,11 @@ export class App {
     try {
       this.project.audio = this.audio.el ? { name: this.project.audio?.name || t('audioDefaultName'), src: this.audio.el.src, volume: this.audio.volume } : null;
       const projJSON = this.project.toJSON();
-      
-      // Save to LocalStorage (sync backup, might fail due to quota)
-      try {
-        localStorage.setItem(LS_KEY, JSON.stringify(projJSON));
-      } catch (err) {
-        console.warn('LocalStorage save failed (likely quota exceeded):', err);
-      }
 
-      // Save to IndexedDB (asynchronous primary storage, practically unlimited)
-      saveProjectDB(LS_KEY, projJSON)
-        .then(() => {
-          if (!silent) toast(t('saved'), 'good');
-        })
+      // Multi-project store: one record per project id, plus a small index entry with a thumbnail.
+      // Practically unlimited (IndexedDB), so no localStorage quota juggling.
+      saveProject(projJSON, this._thumbnail())
+        .then(() => { if (!silent) toast(t('saved'), 'good'); })
         .catch((err) => {
           console.error('IndexedDB save failed:', err);
           if (!silent) toast(t('saveFailed'), 'danger');
@@ -459,6 +451,43 @@ export class App {
     } catch (e) {
       if (!silent) toast(t('saveFailed'), 'danger');
     }
+  }
+
+  // A small JPEG snapshot of the current board for the project gallery. Best-effort: a blank or
+  // mid-render board just yields a plain thumbnail, never an error that would block saving.
+  _thumbnail() {
+    try {
+      const W = 256, H = Math.round(W * this.project.height / this.project.width);
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(this.canvas, 0, 0, W, H);
+      return c.toDataURL('image/jpeg', 0.6);
+    } catch { return null; }
+  }
+
+  // Open another project from the gallery: persist the current one first (no data loss), then swap
+  // the whole project in — mirrors importProject, but from the local store.
+  async openProjectId(id) {
+    const data = await loadProject(id);
+    if (!data) { toast(t('projectMissing'), 'danger'); return; }
+    this.save(true); // flush current before leaving it
+    this.project = Project.fromJSON(data);
+    this.player.project = this.project;
+    this.player.setActiveScene(this.project.scenes[0].id);
+    this.player.renderer.setHandConfig(this.project.hand);
+    this.player.renderer.handScale = this.project.handScale ?? 0.62;
+    this._watchHand();
+    this.audio.unload();
+    if (this.project.audio?.src) this.audio.load(this.project.audio.src, this.project.audio.volume ?? 1);
+    this.selectedId = null;
+    this.canvas.width = this.project.width; this.canvas.height = this.project.height;
+    this._fitStage(); this.refreshAll(); this.player.draw();
+    await setCurrentId(id);
+    this.initHistory();
+    toast(t('projectOpened', { name: this.project.name }), 'good');
   }
   _load() {
     try {

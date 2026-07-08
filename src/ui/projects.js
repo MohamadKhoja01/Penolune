@@ -1,0 +1,139 @@
+// "My Projects" gallery — open, rename, duplicate, or delete any saved project. Reads the
+// lightweight index (thumbnails + metadata) so it opens instantly, and re-renders in place after
+// every mutation. Creating a new project here saves the current one first, so nothing is ever lost.
+import { h, icon, toast, confirmDialog, studioChooser } from './components.js';
+import { getIndex, getCurrentId, deleteProject, renameProject, saveProject } from '../data/projectStore.js';
+import { Project } from '../engine/project.js';
+import { uid } from '../engine/util.js';
+import { t } from './i18n.js';
+
+function fmtDate(ts) {
+  try { return new Date(ts).toLocaleString(); } catch { return ''; }
+}
+
+export async function showProjects(app) {
+  const backdrop = h('div', { class: 'modal-backdrop' });
+  const close = () => backdrop.remove();
+  const grid = h('div', { style: {
+    display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+    gap: '14px', maxHeight: '60vh', overflowY: 'auto', padding: '4px 2px', marginTop: '10px',
+  } });
+
+  const box = h('div', { class: 'modal', style: { maxWidth: '760px', width: '92vw' } },
+    h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' } },
+      h('h2', { style: { margin: 0 } }, t('myProjects')),
+      h('button', { class: 'btn primary', onClick: () => newProject(app, close) }, icon('file-plus'), t('newProject')),
+    ),
+    grid,
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onClick: close }, t('close'))),
+  );
+  backdrop.appendChild(box);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  document.body.appendChild(backdrop);
+
+  async function rerender() {
+    const [list, currentId] = await Promise.all([getIndex(), getCurrentId()]);
+    grid.innerHTML = '';
+    if (!list.length) {
+      grid.appendChild(h('p', { style: { color: 'var(--text-dim)', gridColumn: '1 / -1', textAlign: 'center' } }, t('noProjects')));
+      return;
+    }
+    for (const p of list) grid.appendChild(card(app, p, p.id === currentId, close, rerender));
+  }
+  rerender();
+}
+
+function card(app, p, isCurrent, close, rerender) {
+  const isAnim = p.kind === 'animation';
+  const tint = isAnim ? '124,92,255' : '56,211,159';
+  const thumb = h('div', {
+    style: {
+      aspectRatio: '16 / 9', borderRadius: '10px', overflow: 'hidden', cursor: 'pointer',
+      background: p.thumb ? `center/cover no-repeat url(${p.thumb})` : 'var(--bg-3)',
+      border: isCurrent ? '2px solid var(--accent)' : '1px solid var(--border, rgba(255,255,255,0.12))',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+    },
+    title: t('open'),
+    onClick: async () => { await app.openProjectId(p.id); close(); },
+  }, p.thumb ? '' : icon(isAnim ? 'video' : 'type', 26));
+
+  const badge = h('span', { style: {
+    fontSize: '10px', fontWeight: '700', padding: '2px 7px', borderRadius: '999px',
+    background: `rgba(${tint},0.16)`, color: `rgb(${tint})`,
+  } }, isAnim ? t('modeMotion') : t('modeWhiteboard'));
+
+  const nameEl = h('div', { style: { fontWeight: '700', fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name || t('defaultProject'));
+
+  const iconBtn = (name, title, onClick, danger) => h('button', {
+    class: 'btn icon small' + (danger ? ' danger' : ''), title, onClick,
+  }, icon(name, 14));
+
+  const actions = h('div', { style: { display: 'flex', gap: '4px', marginTop: '6px' } },
+    iconBtn('edit', t('rename'), () => startRename(nameEl, p, rerender)),
+    iconBtn('copy', t('duplicate'), () => duplicate(p, rerender)),
+    iconBtn('trash', t('delete'), () => remove(app, p, isCurrent, close, rerender), true),
+  );
+
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '5px' } },
+    thumb,
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'space-between' } }, nameEl, badge),
+    h('div', { style: { fontSize: '11px', color: 'var(--text-dim)' } }, `${p.scenes || 0} · ${fmtDate(p.updatedAt)}`),
+    actions,
+  );
+}
+
+function startRename(nameEl, p, rerender) {
+  const input = h('input', { class: 'lib-search', value: p.name || '', style: { width: '100%', fontSize: '13px' } });
+  nameEl.replaceWith(input);
+  input.focus(); input.select();
+  const commit = async () => {
+    const v = input.value.trim();
+    if (v && v !== p.name) { await renameProject(p.id, v); toast(t('renamed'), 'good'); }
+    rerender();
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') rerender(); });
+  input.addEventListener('blur', commit);
+}
+
+async function duplicate(p, rerender) {
+  const { loadProject } = await import('../data/projectStore.js');
+  const data = await loadProject(p.id);
+  if (!data) return;
+  const copy = { ...data, id: uid('proj'), name: `${data.name || t('defaultProject')} ${t('copySuffix')}` };
+  await saveProject(copy, p.thumb);
+  toast(t('duplicated'), 'good');
+  rerender();
+}
+
+function remove(app, p, isCurrent, close, rerender) {
+  confirmDialog(t('deleteProjectConfirm', { name: p.name || t('defaultProject') }), async () => {
+    const remaining = await deleteProject(p.id);
+    toast(t('deleted'), 'good');
+    if (isCurrent) {
+      // The open project was deleted: switch to the newest remaining one, or start fresh.
+      if (remaining.length) { await app.openProjectId(remaining[0].id); close(); }
+      else { close(); newProject(app, () => {}); }
+      return;
+    }
+    rerender();
+  });
+}
+
+// New project from the gallery: save the current one first (no destructive replace), then let the
+// user pick the studio for the new one.
+function newProject(app, close) {
+  app.save(true);
+  studioChooser((kind) => {
+    app.project = new Project({ kind });
+    app.player.project = app.project;
+    app.player.setActiveScene(app.project.scenes[0].id);
+    app.audio.unload();
+    app.selectedId = null;
+    app.canvas.width = app.project.width; app.canvas.height = app.project.height;
+    app._fitStage(); app.refreshAll(); app.player.draw();
+    app.initHistory();
+    app.save(true); // register the new project in the index immediately
+    toast(t('newProjectToast'));
+    close();
+  });
+}

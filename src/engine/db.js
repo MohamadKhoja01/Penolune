@@ -1,7 +1,8 @@
 const DB_NAME = 'PenoluneDB';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAME = 'Projects';
 const INDEX_STORE = 'IconIndex'; // cached library indexes (collections list + per-set icon names)
+const META_STORE = 'Meta';       // small app metadata: the project index + the current project id
 
 // Single opener for the whole app: every read/write goes through here so the schema is created
 // exactly once and version bumps never race. onupgradeneeded creates any store that's missing,
@@ -15,6 +16,7 @@ function openDB() {
       const db = e.target.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
       if (!db.objectStoreNames.contains(INDEX_STORE)) db.createObjectStore(INDEX_STORE);
+      if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE);
     };
     request.onsuccess = (e) => resolve(e.target.result);
     request.onerror = () => reject(request.error);
@@ -38,6 +40,19 @@ export function saveProjectDB(key, data) {
 
 export function loadProjectDB(key) {
   return tx(STORE_NAME, 'readonly', (s) => s.get(key));
+}
+
+export function deleteProjectDB(key) {
+  return tx(STORE_NAME, 'readwrite', (s) => s.delete(key)).then(() => {});
+}
+
+// ── App metadata (project index + current project pointer) ───────────────────────────────────────
+export function saveMeta(key, value) {
+  return tx(META_STORE, 'readwrite', (s) => s.put(value, key)).then(() => {});
+}
+
+export function loadMeta(key) {
+  return tx(META_STORE, 'readonly', (s) => s.get(key));
 }
 
 // ── Icon-index cache ───────────────────────────────────────────────────────────────────────────
