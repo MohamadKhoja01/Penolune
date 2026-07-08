@@ -223,6 +223,7 @@ const D = {
   saved: { en: 'Saved ✓', ar: 'تم الحفظ ✓', tr: 'Kaydedildi ✓' },
   copied: { en: 'Copied', ar: 'تم النسخ', tr: 'Kopyalandı' },
   pasted: { en: 'Pasted', ar: 'تم اللصق', tr: 'Yapıştırıldı' },
+  legacySilentAudio: { en: 'Old voiceover — regenerate from the AI Director for professional audio.', ar: 'التعليق الصوتي قديم — أعد التوليد من المخرج الذكي للحصول على الصوت الاحترافي.', tr: 'Eski seslendirme — profesyonel ses için AI Yönetmeni’nden yeniden oluşturun.' },
   saveFailed: { en: 'Could not save (too large)', ar: 'تعذر الحفظ (الحجم كبير)', tr: 'Kaydedilemedi (çok büyük)' },
   added: { en: 'Added: {name}', ar: 'أُضيف: {name}', tr: 'Eklendi: {name}' },
 

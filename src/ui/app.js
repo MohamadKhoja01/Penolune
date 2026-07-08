@@ -92,6 +92,7 @@ export class App {
     // Fresh session with no saved work: ask which studio to create the project in. The choice is
     // made once, up front, and fixes project.kind for the whole project (no switching later).
     if (this._freshStart) this.chooseInitialStudio();
+    else this._notifyLegacyAudio();
   }
 
   chooseInitialStudio() {
@@ -174,6 +175,14 @@ export class App {
     this.refreshAll();
     this.scheduleAutosave();
     this.initHistory(); // loaded/imported project starts its own history
+    this._notifyLegacyAudio();
+  }
+
+  // Projects generated before the neural-voice fix carry `speech:` audio sources that now play as
+  // silence. Warn once on load so the user knows to regenerate instead of wondering why it's quiet.
+  _notifyLegacyAudio() {
+    const legacy = this.project?.scenes?.some((s) => typeof s.audio?.src === 'string' && s.audio.src.startsWith('speech:'));
+    if (legacy) toast(t('legacySilentAudio'), 'warn');
   }
 
   // Canvas text only uses a web font once it is actually loaded; preload the weights
@@ -525,6 +534,7 @@ export class App {
     await setCurrentId(id);
     this.initHistory();
     toast(t('projectOpened', { name: this.project.name }), 'good');
+    this._notifyLegacyAudio();
   }
   _load() {
     try {

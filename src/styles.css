@@ -252,6 +252,7 @@ button { font-family: inherit; cursor: pointer; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.good { border-color: var(--good); }
 .toast.danger { border-color: var(--danger); }
+.toast.warn { border-color: #f0a500; }
 
 /* ---------- Modal ---------- */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 2000; }
