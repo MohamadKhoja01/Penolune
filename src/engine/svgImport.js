@@ -40,7 +40,7 @@ function resolveColor(v, gradients) {
 }
 
 // Parse a CSS colour string to [r,g,b] (hex #rgb/#rrggbb and rgb()/rgba()); null if unrecognised.
-function toRgb(c) {
+export function toRgb(c) {
   if (!c) return null;
   c = String(c).trim();
   let m;
@@ -49,7 +49,7 @@ function toRgb(c) {
   if ((m = c.match(/^rgba?\(([^)]+)\)/i))) { const p = m[1].split(',').map((s) => parseFloat(s)); return [p[0], p[1], p[2]]; }
   return null;
 }
-function rgbToHex(rgb) {
+export function rgbToHex(rgb) {
   const h = (n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0');
   return '#' + h(rgb[0]) + h(rgb[1]) + h(rgb[2]);
 }

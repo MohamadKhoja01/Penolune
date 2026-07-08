@@ -39,7 +39,7 @@ function versionHeaders(chromium) {
 // Candidate versions to try, in order: the last-known-good first (no churn on the happy path), then
 // progressively newer majors (+2, +4, …) built from the base, deduped. Bumping the major is what
 // clears Microsoft's 403 floor; the build/patch digits are kept plausible but aren't policed.
-function versionCandidates() {
+export function versionCandidates() {
   const baseMajor = parseInt(BASE_CHROMIUM.split('.')[0], 10);
   const tail = BASE_CHROMIUM.split('.').slice(1).join('.');
   const list = [activeChromium];
@@ -47,7 +47,7 @@ function versionCandidates() {
   return [...new Set(list)];
 }
 
-const is403 = (err) => /\b403\b/.test(err?.message || '');
+export const is403 = (err) => /\b403\b/.test(err?.message || '');
 
 export const EDGE_VOICES = {
   ar: { locale: 'ar-SA', name: 'HamedNeural' },   // female: ZariyahNeural
@@ -57,7 +57,7 @@ export const EDGE_VOICES = {
 
 // Sec-MS-GEC token: current time in Windows file-time ticks (100 ns units since 1601), floored to
 // the nearest 5-minute boundary, concatenated with the trusted token, SHA-256, upper hex.
-function gecToken(nowMs = Date.now()) {
+export function gecToken(nowMs = Date.now()) {
   let ticks = (nowMs / 1000 + 11644473600) * 1e7;
   ticks -= ticks % 3_000_000_000;
   return crypto.createHash('sha256').update(String(ticks) + TRUSTED).digest('hex').toUpperCase();

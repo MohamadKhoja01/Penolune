@@ -36,6 +36,12 @@ function edgeTtsPlugin() {
 export default defineConfig({
   root: '.',
   plugins: [edgeTtsPlugin()],
+  // Unit tests (vitest). Pure logic only — no browser/network — so the default node environment is
+  // enough; individual files opt into happy-dom via a `@vitest-environment` comment when they need DOM.
+  test: {
+    include: ['test/**/*.test.js'],
+    environment: 'node',
+  },
   server: {
     // Honor an injected PORT (e.g. preview tooling) but default to 5173 for local dev.
     port: Number(process.env.PORT) || 5173,
