@@ -224,6 +224,10 @@ const D = {
   copied: { en: 'Copied', ar: 'تم النسخ', tr: 'Kopyalandı' },
   pasted: { en: 'Pasted', ar: 'تم اللصق', tr: 'Yapıştırıldı' },
   legacySilentAudio: { en: 'Old voiceover — regenerate from the AI Director for professional audio.', ar: 'التعليق الصوتي قديم — أعد التوليد من المخرج الذكي للحصول على الصوت الاحترافي.', tr: 'Eski seslendirme — profesyonel ses için AI Yönetmeni’nden yeniden oluşturun.' },
+  favorites: { en: 'Favorites', ar: 'المفضلة', tr: 'Favoriler' },
+  recent: { en: 'Recent', ar: 'الأخيرة', tr: 'Son kullanılan' },
+  favorite: { en: 'Favorite', ar: 'إضافة للمفضلة', tr: 'Favorilere ekle' },
+  noFavYet: { en: 'Nothing here yet — star icons or add some to fill this.', ar: 'لا شيء هنا بعد — ضع نجمة على الرسمات أو أضف بعضها.', tr: 'Henüz bir şey yok — simgeleri yıldızlayın veya ekleyin.' },
   saveFailed: { en: 'Could not save (too large)', ar: 'تعذر الحفظ (الحجم كبير)', tr: 'Kaydedilemedi (çok büyük)' },
   added: { en: 'Added: {name}', ar: 'أُضيف: {name}', tr: 'Eklendi: {name}' },
 

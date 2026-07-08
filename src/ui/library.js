@@ -11,6 +11,31 @@ import { t, tcat, assetLabel, getLang } from './i18n.js';
 // number we have verified — never a fabricated guess. Persists across panel rebuilds (lang switch).
 const realCounts = { color: {}, line: {} };
 
+// ── Favorites & recents ─────────────────────────────────────────────────────────────────────────
+// With ~188k icons, re-finding one is hard, so we pin two personal lists in localStorage. Entries
+// are "kind|id" so the same list works for both the colored and line tabs. Favorites are starred by
+// the user; recents are the last icons added to the board (newest first, capped at 30).
+const FAV_KEY = 'penolune.favorites';
+const RECENT_KEY = 'penolune.recent';
+function _favLoad(key) { try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; } }
+function _favSave(key, list) { try { localStorage.setItem(key, JSON.stringify(list)); } catch {} }
+function isFav(kind, id) { return _favLoad(FAV_KEY).includes(`${kind}|${id}`); }
+function toggleFav(kind, id) {
+  const list = _favLoad(FAV_KEY); const key = `${kind}|${id}`; const i = list.indexOf(key);
+  if (i >= 0) list.splice(i, 1); else list.unshift(key);
+  _favSave(FAV_KEY, list.slice(0, 200));
+  return i < 0; // true = now favorited
+}
+function pushRecent(kind, id) {
+  const list = _favLoad(RECENT_KEY); const key = `${kind}|${id}`; const i = list.indexOf(key);
+  if (i >= 0) list.splice(i, 1);
+  list.unshift(key);
+  _favSave(RECENT_KEY, list.slice(0, 30));
+}
+function listFor(key, kind) {
+  return _favLoad(key).filter((s) => s.startsWith(`${kind}|`)).map((s) => s.slice(kind.length + 1));
+}
+
 // Icon label for the active language: Arabic uses the curated dictionary; others show a
 // tidied version of the English icon id.
 function iconLabel(raw) {
@@ -153,6 +178,17 @@ export function buildLibrary(app) {
       kind === 'color' ? t('coloredHint') : t('lineHint'));
     const grid = h('div', { class: 'lib-grid' });
 
+    // Quick-access chips: show the user's starred icons and their most recently added ones.
+    const chip = (label, key) => h('button', { class: 'btn small', style: { fontSize: '12px' },
+      onClick: () => {
+        st.typed = ''; searchBox.value = ''; st.cat = null; highlight();
+        const ids = listFor(key, kind);
+        run(Promise.resolve(ids), null);
+        info.textContent = ids.length ? t('resultsCount', { n: ids.length }) : t('noFavYet');
+      } }, label);
+    const chips = h('div', { style: { display: 'flex', gap: '6px', margin: '6px 0' } },
+      chip(`⭐ ${t('favorites')}`, FAV_KEY), chip(`🕘 ${t('recent')}`, RECENT_KEY));
+
     function highlight() {
       searchOpt.hidden = st.cat != null;
       cats.value = st.cat != null ? st.cat : '__search';
@@ -208,11 +244,19 @@ export function buildLibrary(app) {
         const frag = document.createDocumentFragment();
         for (; rendered < end; rendered++) {
           const id = ids[rendered];
-          const item = h('div', { class: 'lib-item', title: iconLabel(id.split(':')[1] || id), onClick: () => addIcon(id) });
+          const item = h('div', { class: 'lib-item', title: iconLabel(id.split(':')[1] || id), onClick: () => addIcon(id), style: { position: 'relative' } });
           const imgStyle = { width: '100%', height: '100%', objectFit: 'contain' };
           // The section decides the look: line = always grayscale, color = always colored.
           if (kind === 'line') imgStyle.filter = 'grayscale(1) brightness(0.35)';
           item.appendChild(h('img', { src: iconUrl(id, kind, kind === 'line' ? '#1f2933' : null), loading: 'lazy', style: imgStyle }));
+          // Star toggle (top corner): click stars/unstars without adding the icon to the board.
+          const star = h('button', {
+            class: 'lib-star', title: t('favorite'),
+            style: { position: 'absolute', top: '2px', insetInlineEnd: '2px', border: 'none', background: 'transparent',
+              cursor: 'pointer', fontSize: '13px', lineHeight: '1', padding: '1px', opacity: isFav(kind, id) ? '1' : '0.25' },
+            onClick: (e) => { e.stopPropagation(); const on = toggleFav(kind, id); star.textContent = on ? '★' : '☆'; star.style.opacity = on ? '1' : '0.25'; },
+          }, isFav(kind, id) ? '★' : '☆');
+          item.appendChild(star);
           frag.appendChild(item);
         }
         grid.insertBefore(frag, sentinel);
@@ -225,6 +269,7 @@ export function buildLibrary(app) {
 
     async function addIcon(id) {
       toast(t('loading'));
+      pushRecent(kind, id); // remember for the "recent" chip
       try {
         const asset = await fetchIcon(id, kind, kind === 'line' ? '#1f2933' : null);
         const el = elementFromAsset({ ...asset, name: iconLabel(asset.name) });
@@ -248,7 +293,7 @@ export function buildLibrary(app) {
       }
     }
 
-    sec.append(searchBox, cats, info, grid);
+    sec.append(searchBox, cats, chips, info, grid);
     highlight();
 
     if (st.ids) {
