@@ -48,7 +48,9 @@ function undoRedo(app) {
     class: 'btn icon', title, disabled: can ? undefined : true,
     onClick: () => { if (can) onClick(); },
   }, icon(name, 16));
-  return h('span', { style: { display: 'inline-flex', gap: '4px' } },
+  // `undo-redo` lets CSS mirror the two arrows in RTL: with dir=rtl the button order flips, so the
+  // back-arrow must also flip to keep pointing the intuitive "backwards" way for Arabic readers.
+  return h('span', { class: 'undo-redo', style: { display: 'inline-flex', gap: '4px' } },
     btn('undo', app.canUndo(), () => app.undo(), t('undo')),
     btn('redo', app.canRedo(), () => app.redo(), t('redo')),
   );
