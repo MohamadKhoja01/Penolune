@@ -70,6 +70,18 @@ button { font-family: inherit; cursor: pointer; }
 .panel { background: var(--panel); overflow-y: auto; }
 .panel-left { border-left: 1px solid var(--border); }
 .panel-right { border-right: 1px solid var(--border); }
+
+/* Library panel: a fixed header (Add / tabs / search) with the icon grid scrolling on its own, so
+   the grid always fills the remaining height instead of being buried under the controls and showing
+   only a row or two. The panel itself no longer scrolls as one block. */
+.panel-left { display: flex; flex-direction: column; overflow: hidden; }
+.panel-left > .panel-section:first-child { flex: none; }               /* Add row stays put */
+.panel-left > .panel-section:last-child {                              /* library section grows */
+  flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 4px;
+}
+.panel-left > .panel-section:last-child > .lib-grid {                  /* the grid is the scroller */
+  flex: 1 1 auto; min-height: 90px; overflow-y: auto; align-content: start; padding-right: 2px;
+}
 .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 
 /* ---------- Stage ---------- */
@@ -171,7 +183,9 @@ button { font-family: inherit; cursor: pointer; }
 .panel-section { padding: 12px; border-bottom: 1px solid var(--border-soft); }
 .panel-section h3 { margin: 0 0 10px; font-size: 13px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; }
 .lib-search { width: 100%; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-family: inherit; margin-bottom: 10px; }
-.lib-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+/* Auto-fit as many ~68px icon cells as the panel width allows (instead of a fixed 2–3 columns of
+   oversized cells), so several rows are visible at once on any width without scrolling. */
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 8px; }
 .lib-item {
   aspect-ratio: 1; background: #fff; border-radius: 8px; border: 1px solid var(--border);
   display: grid; place-items: center; cursor: pointer; padding: 8px; transition: .12s;
@@ -269,7 +283,6 @@ button { font-family: inherit; cursor: pointer; }
 }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 180px 1fr 200px; }
-  .lib-grid { grid-template-columns: repeat(2, 1fr); }
   .brand small { display: none; }
 }
 @media (max-width: 720px) {
@@ -277,6 +290,9 @@ button { font-family: inherit; cursor: pointer; }
   .panel-left { order: 3; border-top: 1px solid var(--border); }
   .panel-right { order: 4; border-top: 1px solid var(--border); }
   .panel { overflow-y: visible; }
+  /* Stacked mobile layout: the whole page scrolls, so undo the desktop fixed-header/grid-scroll. */
+  .panel-left { display: block; overflow: visible; }
+  .panel-left > .panel-section:last-child { display: block; }
+  .panel-left > .panel-section:last-child > .lib-grid { overflow: visible; min-height: 0; }
   .center { order: 1; min-height: 78vh; }
-  .lib-grid { grid-template-columns: repeat(4, 1fr); }
 }
