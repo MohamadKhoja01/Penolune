@@ -152,6 +152,8 @@ const COLOR_OBJECTS = {
   // learning, symbols & data
   handshake: 'handshake', 'graduation-cap': 'graduation cap', chart: 'chart increasing',
   'chart-down': 'chart decreasing',
+  // emotions & moments
+  cry: 'crying face', party: 'party popper',
 };
 
 // Normalize the many ways the AI (or the Arabic dictionary) can phrase a concept onto ONE canonical
@@ -218,6 +220,30 @@ const ICON_ALIASES = {
   // problems / status (these stay as clean line icons — no colour emoji)
   problem: 'alert-triangle', warning: 'alert-triangle', danger: 'alert-triangle', risk: 'alert-triangle',
   error: 'x', question: 'help-circle', answer: 'check', task: 'check', done: 'check', complete: 'check',
+  // emotions / people (concrete → colour emoji)
+  happy: 'smile', happiness: 'smile', joy: 'smile', smile: 'smile', sad: 'cry', unhappy: 'cry',
+  love: 'heart', like: 'heart', favorite: 'star', celebrate: 'party', celebration: 'party',
+  customer: 'user', client: 'user', audience: 'users', people: 'users', team: 'users',
+  community: 'users', social: 'users', meeting: 'users', presentation: 'chart',
+  // finance (extended)
+  investment: 'chart', invest: 'chart', bank: 'building', banking: 'building', loan: 'money-bag',
+  coin: 'coins', currency: 'coins', tax: 'coins', payment: 'card', card: 'card', discount: 'gift',
+  sale: 'money-bag', sales: 'chart', economy: 'chart', trade: 'handshake',
+  // health / wellbeing (extended)
+  hospital: 'building', clinic: 'stethoscope', vaccine: 'syringe', injection: 'syringe',
+  fitness: 'heart', exercise: 'heart', workout: 'heart', wellness: 'heart', nutrition: 'apple',
+  virus: 'virus', disease: 'virus', medical: 'stethoscope', pharmacy: 'pill',
+  // sustainability / nature (extended)
+  recycle: 'recycle', recycling: 'recycle', sustainability: 'leaf', sustainable: 'leaf',
+  eco: 'leaf', 'eco-friendly': 'leaf', solar: 'sun', renewable: 'leaf', climate: 'globe',
+  earth: 'globe', planet: 'globe', ocean: 'water', forest: 'tree', garden: 'plant',
+  // actions / verbs
+  grow: 'chart', launch: 'rocket', start: 'rocket', begin: 'rocket', share: 'megaphone',
+  connect: 'globe', support: 'handshake', help: 'handshake', protect: 'shield', teach: 'graduation-cap',
+  learn: 'book', create: 'lightbulb', design: 'lightbulb', innovate: 'lightbulb', build: 'hammer',
+  save: 'piggy', deliver: 'truck', ship: 'truck', measure: 'chart', analyze: 'magnifier',
+  discover: 'magnifier', explore: 'compass', navigate: 'compass', improve: 'chart', optimize: 'gear',
+  automate: 'robot', scale: 'chart', boost: 'rocket', accelerate: 'rocket', achieve: 'trophy',
 };
 
 // Split the narration into sentences and assign each ELEMENT the sentence(s) it illustrates,
@@ -292,27 +318,93 @@ export async function buildProject(scriptJson, onProgress) {
   const isIconUsed = (nameOrId) => usedIcons.has(nameOrId) || usedCanon.has(canonKeyOf(nameOrId));
   const markIconUsed = (nameOrId) => { usedIcons.add(nameOrId); usedCanon.add(canonKeyOf(nameOrId)); };
   // Fallback alternatives when an icon is repeated
+  // Descriptive fallback keywords for each concept — the words that DESCRIBE the same drawing. When
+  // the AI's first keyword can't be resolved to a clean icon, these are tried in order (accuracy
+  // first), so a concept almost always lands on a fitting drawing. This is pure vocabulary data: it
+  // only widens what each keyword can MATCH — the fetch/scoring rules downstream are unchanged.
   const iconAlternatives = {
-    'lightbulb': ['lamp', 'sparkle', 'sun', 'flash', 'candle'],
-    'gear': ['wrench', 'settings', 'cog', 'tool', 'hammer'],
-    'book': ['notebook', 'library', 'bookmark', 'file-text', 'scroll'],
-    'star': ['sparkle', 'award', 'medal', 'diamond', 'crown'],
-    'chart': ['bar-chart', 'pie-chart', 'trending-up', 'graph', 'analytics'],
-    'target': ['crosshair', 'bullseye', 'focus', 'scope', 'aim'],
-    'rocket': ['plane', 'jet', 'shuttle', 'satellite', 'ufo'],
-    'brain': ['mind', 'head', 'neuron', 'think', 'puzzle'],
-    'heart': ['love', 'pulse', 'heartbeat', 'care', 'health'],
-    'globe': ['world', 'earth', 'map', 'compass', 'atlas'],
-    'shield': ['lock', 'key', 'security', 'guard', 'armor'],
-    'clock': ['timer', 'hourglass', 'watch', 'alarm', 'calendar'],
-    'cloud': ['weather', 'sky', 'fog', 'mist', 'atmosphere'],
-    'fire': ['flame', 'hot', 'blaze', 'ember', 'torch'],
-    'tree': ['plant', 'leaf', 'flower', 'sprout', 'forest'],
-    'user': ['person', 'people', 'group', 'team', 'community'],
-    'check': ['checkmark', 'tick', 'verified', 'approved', 'done'],
-    'arrow': ['chevron', 'pointer', 'direction', 'cursor', 'navigate'],
-    'circle': ['ring', 'dot', 'sphere', 'oval', 'round'],
-    'rect': ['square', 'box', 'frame', 'card', 'panel'],
+    // ── abstract concepts ──
+    'lightbulb': ['lamp', 'idea', 'sparkle', 'sun', 'flash', 'candle'],
+    'gear': ['cog', 'settings', 'wrench', 'tool', 'hammer', 'mechanism'],
+    'book': ['notebook', 'library', 'bookmark', 'file-text', 'scroll', 'reading'],
+    'star': ['sparkle', 'award', 'medal', 'diamond', 'crown', 'favorite'],
+    'chart': ['bar-chart', 'pie-chart', 'trending-up', 'graph', 'analytics', 'statistics'],
+    'target': ['crosshair', 'bullseye', 'focus', 'scope', 'aim', 'dartboard'],
+    'rocket': ['plane', 'jet', 'shuttle', 'satellite', 'launch', 'startup'],
+    'brain': ['mind', 'head', 'neuron', 'think', 'puzzle', 'psychology'],
+    'heart': ['love', 'pulse', 'heartbeat', 'care', 'health', 'like'],
+    'globe': ['world', 'earth', 'map', 'compass', 'atlas', 'planet'],
+    'shield': ['lock', 'key', 'security', 'guard', 'armor', 'protection'],
+    'clock': ['timer', 'hourglass', 'watch', 'alarm', 'calendar', 'stopwatch'],
+    'cloud': ['weather', 'sky', 'fog', 'mist', 'atmosphere', 'storage'],
+    'fire': ['flame', 'hot', 'blaze', 'ember', 'torch', 'energy'],
+    'tree': ['plant', 'leaf', 'flower', 'sprout', 'forest', 'nature'],
+    'user': ['person', 'people', 'group', 'team', 'community', 'profile'],
+    'check': ['checkmark', 'tick', 'verified', 'approved', 'done', 'success'],
+    'arrow': ['chevron', 'pointer', 'direction', 'cursor', 'navigate', 'right'],
+    'circle': ['ring', 'dot', 'sphere', 'oval', 'round', 'disc'],
+    'rect': ['square', 'box', 'frame', 'card', 'panel', 'rectangle'],
+    // ── business / money ──
+    'money-bag': ['money', 'cash', 'coins', 'dollar', 'wallet', 'savings'],
+    'money-wings': ['profit', 'revenue', 'income', 'money-bag', 'coins', 'growth'],
+    'wallet': ['budget', 'money', 'purse', 'cash', 'card', 'coins'],
+    'coins': ['money', 'cash', 'currency', 'dollar', 'change', 'savings'],
+    'handshake': ['deal', 'agreement', 'partnership', 'teamwork', 'collaboration', 'trust'],
+    'chart-down': ['decline', 'loss', 'trending-down', 'drop', 'crash', 'chart'],
+    'briefcase': ['work', 'business', 'job', 'office', 'career', 'portfolio'],
+    'building': ['office', 'company', 'tower', 'city', 'bank', 'factory'],
+    'trophy': ['award', 'winner', 'cup', 'prize', 'champion', 'medal'],
+    'medal': ['award', 'badge', 'prize', 'honor', 'winner', 'star'],
+    'gift': ['present', 'reward', 'box', 'surprise', 'bonus', 'giftbox'],
+    'crown': ['king', 'leader', 'royal', 'vip', 'premium', 'winner'],
+    'diamond': ['gem', 'jewel', 'quality', 'premium', 'luxury', 'value'],
+    // ── time / planning ──
+    'calendar': ['schedule', 'date', 'appointment', 'event', 'planner', 'agenda'],
+    'clipboard': ['plan', 'checklist', 'list', 'tasks', 'notes', 'survey'],
+    'map': ['location', 'route', 'roadmap', 'navigation', 'atlas', 'journey'],
+    'footprints': ['steps', 'path', 'walk', 'journey', 'progress', 'trail'],
+    'compass': ['direction', 'navigation', 'explore', 'guide', 'orientation', 'north'],
+    // ── communication ──
+    'envelope': ['email', 'mail', 'message', 'letter', 'inbox', 'contact'],
+    'message': ['chat', 'comment', 'speech-bubble', 'conversation', 'talk', 'reply'],
+    'bell': ['notification', 'alert', 'reminder', 'ring', 'alarm', 'notice'],
+    'megaphone': ['announcement', 'marketing', 'promotion', 'advertising', 'broadcast', 'shout'],
+    'phone': ['mobile', 'smartphone', 'call', 'contact', 'telephone', 'device'],
+    // ── knowledge / science ──
+    'graduation-cap': ['education', 'university', 'degree', 'school', 'learning', 'academic'],
+    'magnifier': ['search', 'research', 'analysis', 'find', 'zoom', 'inspect'],
+    'microscope': ['science', 'lab', 'research', 'biology', 'experiment', 'analysis'],
+    'test-tube': ['experiment', 'lab', 'chemistry', 'science', 'sample', 'research'],
+    'dna': ['biology', 'genetics', 'gene', 'science', 'helix', 'life'],
+    'pill': ['medicine', 'drug', 'medication', 'health', 'pharmacy', 'capsule'],
+    'stethoscope': ['doctor', 'medical', 'health', 'checkup', 'clinic', 'nurse'],
+    // ── technology ──
+    'laptop': ['computer', 'technology', 'tech', 'software', 'coding', 'device'],
+    'robot': ['ai', 'artificial-intelligence', 'automation', 'bot', 'android', 'machine'],
+    'database': ['data', 'server', 'storage', 'records', 'archive', 'backup'],
+    'wifi': ['internet', 'network', 'connection', 'signal', 'wireless', 'online'],
+    'code': ['coding', 'programming', 'developer', 'software', 'script', 'terminal'],
+    // ── commerce / logistics ──
+    'cart': ['shopping', 'ecommerce', 'buy', 'purchase', 'basket', 'checkout'],
+    'package': ['product', 'box', 'parcel', 'order', 'delivery', 'shipment'],
+    'truck': ['delivery', 'shipping', 'logistics', 'transport', 'freight', 'cargo'],
+    'store': ['shop', 'market', 'retail', 'shopping', 'business', 'boutique'],
+    // ── travel / nature ──
+    'airplane': ['travel', 'flight', 'trip', 'plane', 'journey', 'vacation'],
+    'car': ['vehicle', 'transport', 'automobile', 'drive', 'traffic', 'road'],
+    'sun': ['sunny', 'day', 'weather', 'light', 'summer', 'bright'],
+    'moon': ['night', 'sleep', 'dark', 'evening', 'lunar', 'crescent'],
+    'water': ['ocean', 'sea', 'drop', 'liquid', 'wave', 'rain'],
+    'leaf': ['nature', 'plant', 'eco', 'green', 'environment', 'growth'],
+    // ── tools / making ──
+    'wrench': ['tool', 'repair', 'fix', 'maintenance', 'settings', 'mechanic'],
+    'hammer': ['build', 'construction', 'develop', 'tool', 'craft', 'nail'],
+    'key': ['password', 'access', 'unlock', 'security', 'login', 'secret'],
+    'lock': ['security', 'privacy', 'protect', 'safe', 'locked', 'password'],
+    // ── status / feedback ──
+    'alert-triangle': ['warning', 'danger', 'risk', 'caution', 'problem', 'hazard'],
+    'help-circle': ['question', 'help', 'faq', 'support', 'ask', 'info'],
+    'x': ['error', 'wrong', 'fail', 'cancel', 'close', 'no'],
   };
 
   const updateProgress = (msg) => {

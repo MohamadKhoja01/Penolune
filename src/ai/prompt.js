@@ -105,6 +105,13 @@ ${searchEnabled ? `   - The user wants you to summarize information from multipl
      - "collaboration" / "team" / "community" -> "handshake", "users", "heart", "globe"
      - "security" / "trust" / "safety" -> "shield", "lock", "key"
      - "speed" / "fast" / "performance" -> "gauge", "zap", "flame"
+     - "money" / "finance" / "profit" / "investment" -> "money-bag", "coins", "wallet", "chart", "bank"
+     - "health" / "medical" / "wellness" -> "stethoscope", "heart", "pill", "syringe", "hospital"
+     - "communication" / "message" / "marketing" -> "envelope", "message", "bell", "megaphone", "phone"
+     - "shopping" / "delivery" / "product" -> "cart", "package", "truck", "store", "gift"
+     - "time" / "planning" / "schedule" -> "clock", "calendar", "clipboard", "map", "hourglass"
+     - "nature" / "eco" / "sustainability" / "energy" -> "leaf", "tree", "recycle", "sun", "water"
+     - "happy" / "celebrate" / "customer" -> "smile", "party", "heart", "star", "users"
    - **Characters & Professions:** If you need a person, use Fluent Emoji Flat format: \`fluent-emoji-flat:<character-id>\`. Examples:
      - \`fluent-emoji-flat:man-teacher\` or \`fluent-emoji-flat:woman-teacher\` (Teacher)
      - \`fluent-emoji-flat:man-student\` or \`fluent-emoji-flat:woman-student\` (Student)
