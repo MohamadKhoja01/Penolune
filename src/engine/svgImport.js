@@ -26,13 +26,63 @@ const SKIP_TAGS = new Set([
   'lineargradient', 'radialgradient', 'style', 'title', 'metadata', 'desc', 'script', 'foreignobject',
 ]);
 
-function resolveColor(v) {
+function resolveColor(v, gradients) {
   if (!v || v === 'none' || v === 'transparent') return null;
   if (v === 'currentColor') return CUR;
-  // Gradient/pattern paint references (fill="url(#…)") can't be applied on a flat canvas fill and
-  // would corrupt the draw state; fall back to a neutral tone so the shape still shows, not breaks.
+  // Gradient/pattern paint references (fill="url(#…)") can't be drawn as a canvas gradient here, but
+  // we approximate a <linearGradient>/<radialGradient> by the AVERAGE of its stop colors so colourful
+  // sets (fluent-color, marketeq…) keep their real hue instead of turning flat grey. Unknown refs
+  // (patterns, missing ids) still fall back to a neutral tone so the shape shows rather than breaks.
+  const m = /^url\(["']?#([^"')]+)["']?\)/i.exec(v);
+  if (m) return (gradients && gradients[m[1]]) || '#9aa4b2';
   if (/^url\(/i.test(v)) return '#9aa4b2';
   return v;
+}
+
+// Parse a CSS colour string to [r,g,b] (hex #rgb/#rrggbb and rgb()/rgba()); null if unrecognised.
+function toRgb(c) {
+  if (!c) return null;
+  c = String(c).trim();
+  let m;
+  if ((m = c.match(/^#([0-9a-f]{3})$/i))) return [0, 1, 2].map((i) => parseInt(m[1][i] + m[1][i], 16));
+  if ((m = c.match(/^#([0-9a-f]{6})$/i))) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  if ((m = c.match(/^rgba?\(([^)]+)\)/i))) { const p = m[1].split(',').map((s) => parseFloat(s)); return [p[0], p[1], p[2]]; }
+  return null;
+}
+function rgbToHex(rgb) {
+  const h = (n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0');
+  return '#' + h(rgb[0]) + h(rgb[1]) + h(rgb[2]);
+}
+
+// Build { gradientId → flat hex } from every gradient in the document. A gradient with no stops of
+// its own inherits them via href/xlink:href from a template gradient (common in icon sets).
+function buildGradients(doc) {
+  const byId = {};
+  doc.querySelectorAll('[id]').forEach((e) => { byId[e.getAttribute('id')] = e; });
+  const collectStops = (g, seen) => {
+    const own = [...g.children].filter((c) => c.tagName.toLowerCase() === 'stop');
+    if (own.length) return own;
+    const href = g.getAttribute('href') || g.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    if (href && href.startsWith('#') && !seen.has(href)) {
+      seen.add(href);
+      const ref = byId[href.slice(1)];
+      if (ref) return collectStops(ref, seen);
+    }
+    return [];
+  };
+  const map = {};
+  for (const g of doc.querySelectorAll('linearGradient, radialGradient')) {
+    const id = g.getAttribute('id');
+    if (!id) continue;
+    const cols = collectStops(g, new Set()).map((s) => {
+      const st = styleObj(s.getAttribute('style') || '');
+      return toRgb(s.getAttribute('stop-color') ?? st['stop-color']);
+    }).filter(Boolean);
+    if (!cols.length) continue;
+    const avg = cols.reduce((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2]], [0, 0, 0]).map((v) => v / cols.length);
+    map[id] = rgbToHex(avg);
+  }
+  return map;
 }
 
 // presentation value with fallbacks: attribute → inline style → inherited
@@ -145,7 +195,7 @@ function transformPath(d, M) {
   return out.join(' ');
 }
 
-function walk(el, inherited, out, mtx) {
+function walk(el, inherited, out, mtx, gradients) {
   const tag = el.tagName.toLowerCase();
   if (SKIP_TAGS.has(tag)) return; // definitions/non-rendered nodes — never flatten (see SKIP_TAGS)
 
@@ -170,15 +220,15 @@ function walk(el, inherited, out, mtx) {
   else if (tag === 'polygon') d = pointsPath(el.getAttribute('points'), true);
 
   if (d) {
-    const fill = resolveColor(ctx.fill === undefined ? null : ctx.fill);
-    const stroke = resolveColor(ctx.stroke);
+    const fill = resolveColor(ctx.fill === undefined ? null : ctx.fill, gradients);
+    const stroke = resolveColor(ctx.stroke, gradients);
     let w = parseFloat(ctx['stroke-width']);
     if (isNaN(w)) w = stroke ? 2 : 0;
     const fo = ctx['fill-opacity'] != null ? parseFloat(ctx['fill-opacity']) : 1;
     if (fill || stroke) out.push({ d: transformPath(d, m), stroke, fill: fo === 0 ? null : fill, w: w || null });
   }
 
-  for (const child of el.children) walk(child, ctx, out, m);
+  for (const child of el.children) walk(child, ctx, out, m, gradients);
 }
 
 export function parseSVG(svgText) {
@@ -204,11 +254,12 @@ export function parseSVG(svgText) {
     'stroke-width': svg.getAttribute('stroke-width') ?? rootSt['stroke-width'],
   };
 
+  const gradients = buildGradients(doc);
   const out = [];
   for (const child of svg.children) {
     const t = child.tagName.toLowerCase();
     if (t === 'defs' || t === 'style' || t === 'title' || t === 'metadata') continue;
-    walk(child, inherited, out, new DOMMatrix());
+    walk(child, inherited, out, new DOMMatrix(), gradients);
   }
   if (!out.length) throw new Error('لا توجد أشكال قابلة للرسم في الـ SVG');
   return { vb, paths: out };
