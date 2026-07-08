@@ -18,12 +18,36 @@ import crypto from 'node:crypto';
 const TRUSTED = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 const HOST = 'speech.platform.bing.com';
 const WS_PATH = '/consumer/speech/synthesize/readaloud/edge/v1';
-// Reported Edge build. Microsoft rejects stale versions with 403; keep this current (Edge 133+).
-const CHROMIUM_VERSION = '133.0.3065.82';
-const GEC_VERSION = `1-${CHROMIUM_VERSION}`;
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
-  + `Chrome/${CHROMIUM_VERSION.split('.')[0]}.0.0.0 Safari/537.36 Edg/${CHROMIUM_VERSION.split('.')[0]}.0.0.0`;
+// Reported Edge build. Microsoft rejects stale versions with 403 and raises the floor over time, so
+// this is only a STARTING point: on a 403 we auto-retry with newer major builds (see edgeTTSNode)
+// and remember whichever one works for the rest of the process — the voice never silently dies just
+// because Microsoft bumped the minimum again.
+const BASE_CHROMIUM = '133.0.3065.82';
+let activeChromium = BASE_CHROMIUM; // process-lifetime cache of the last version that worked
 const OUTPUT_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
+
+// Everything the version influences: the GEC version string and the User-Agent (both must agree).
+function versionHeaders(chromium) {
+  const major = chromium.split('.')[0];
+  return {
+    gecVersion: `1-${chromium}`,
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
+      + `Chrome/${major}.0.0.0 Safari/537.36 Edg/${major}.0.0.0`,
+  };
+}
+
+// Candidate versions to try, in order: the last-known-good first (no churn on the happy path), then
+// progressively newer majors (+2, +4, …) built from the base, deduped. Bumping the major is what
+// clears Microsoft's 403 floor; the build/patch digits are kept plausible but aren't policed.
+function versionCandidates() {
+  const baseMajor = parseInt(BASE_CHROMIUM.split('.')[0], 10);
+  const tail = BASE_CHROMIUM.split('.').slice(1).join('.');
+  const list = [activeChromium];
+  for (const delta of [2, 4, 6, 8, 10, 12]) list.push(`${baseMajor + delta}.${tail}`);
+  return [...new Set(list)];
+}
+
+const is403 = (err) => /\b403\b/.test(err?.message || '');
 
 export const EDGE_VOICES = {
   ar: { locale: 'ar-SA', name: 'HamedNeural' },   // female: ZariyahNeural
@@ -63,13 +87,16 @@ function encodeFrame(payload, opcode = 0x1) {
   return Buffer.concat([header, mask, masked]);
 }
 
-// Synthesize `text` → MP3 Buffer. Rejects on any failure (403, blocked network, timeout, no audio).
-export function edgeTTSNode(text, lang = 'en', opts = {}) {
+// One synthesis attempt with a SPECIFIC Edge version. Rejects on any failure (403, blocked network,
+// timeout, no audio); a 403 surfaces as an error whose message contains "403" so the caller can
+// decide to retry with a newer build.
+function synthOnce(text, lang, opts, chromium) {
   return new Promise((resolve, reject) => {
+    const { gecVersion, userAgent } = versionHeaders(chromium);
     const voice = opts.voice || EDGE_VOICES[lang] || EDGE_VOICES.en;
     const voiceName = `Microsoft Server Speech Text to Speech Voice (${voice.locale}, ${voice.name})`;
     const path = `${WS_PATH}?TrustedClientToken=${TRUSTED}&Sec-MS-GEC=${gecToken()}`
-      + `&Sec-MS-GEC-Version=${GEC_VERSION}&ConnectionId=${uuid()}`;
+      + `&Sec-MS-GEC-Version=${gecVersion}&ConnectionId=${uuid()}`;
     const wsKey = crypto.randomBytes(16).toString('base64');
 
     const chunks = [];
@@ -86,7 +113,7 @@ export function edgeTTSNode(text, lang = 'en', opts = {}) {
         + `Sec-WebSocket-Key: ${wsKey}\r\n`
         + 'Sec-WebSocket-Version: 13\r\n'
         + 'Origin: chrome-extension://jdiccldimpahdcmmkkimgheojfhoglja\r\n'
-        + `User-Agent: ${USER_AGENT}\r\n`
+        + `User-Agent: ${userAgent}\r\n`
         + 'Pragma: no-cache\r\nCache-Control: no-cache\r\n\r\n',
       );
     });
@@ -154,4 +181,26 @@ export function edgeTTSNode(text, lang = 'en', opts = {}) {
     sock.on('close', () => finish(new Error('closed before completion')));
     setTimeout(() => finish(new Error('timeout')), 15000);
   });
+}
+
+// Synthesize `text` → MP3 Buffer, self-healing against Microsoft's periodic version bumps: try the
+// last-known-good build first, and on a 403 walk newer majors until one is accepted, caching it for
+// the rest of the process. Non-403 failures (network/timeout) fail fast without churning versions.
+export async function edgeTTSNode(text, lang = 'en', opts = {}) {
+  let lastErr;
+  for (const chromium of versionCandidates()) {
+    try {
+      const buf = await synthOnce(text, lang, opts, chromium);
+      if (chromium !== activeChromium) {
+        console.warn(`[edge-tts] Edge version updated to ${chromium} after a 403 (previous build was rejected).`);
+        activeChromium = chromium; // remember the working build for subsequent requests
+      }
+      return buf;
+    } catch (e) {
+      lastErr = e;
+      if (!is403(e)) throw e; // genuine network/timeout error — retrying a newer version won't help
+      console.warn(`[edge-tts] version ${chromium} rejected with 403, trying a newer Edge build…`);
+    }
+  }
+  throw lastErr; // every candidate 403'd — surface the last failure
 }
