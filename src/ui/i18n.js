@@ -221,6 +221,8 @@ const D = {
   // app toasts
   welcome: { en: 'Welcome to Penolune', ar: 'مرحباً بك في Penolune', tr: "Penolune'ye hoş geldiniz" },
   saved: { en: 'Saved ✓', ar: 'تم الحفظ ✓', tr: 'Kaydedildi ✓' },
+  copied: { en: 'Copied', ar: 'تم النسخ', tr: 'Kopyalandı' },
+  pasted: { en: 'Pasted', ar: 'تم اللصق', tr: 'Yapıştırıldı' },
   saveFailed: { en: 'Could not save (too large)', ar: 'تعذر الحفظ (الحجم كبير)', tr: 'Kaydedilemedi (çok büyük)' },
   added: { en: 'Added: {name}', ar: 'أُضيف: {name}', tr: 'Eklendi: {name}' },
 

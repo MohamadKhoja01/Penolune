@@ -278,6 +278,43 @@ export class App {
     this.scheduleAutosave();
   }
 
+  // Nudge the selected element (arrow keys). Move stays within one undo step via the debounced
+  // history in scheduleAutosave, so a burst of arrow presses coalesces like a drag.
+  nudgeSelected(dx, dy) {
+    const el = this.selected;
+    if (!el) return;
+    el.x += dx; el.y += dy;
+    this.player.draw();
+    this.refreshOverlay();
+    this.scheduleAutosave();
+  }
+
+  // Scale the selected element around its center (+/- keys). Clamped so it can't vanish or explode.
+  resizeSelected(factor) {
+    const el = this.selected;
+    if (!el || el.scale == null) return;
+    el.scale = Math.max(0.05, Math.min(20, el.scale * factor));
+    this.player.draw();
+    this.refreshOverlay();
+    this.scheduleAutosave();
+  }
+
+  // In-memory clipboard (survives scene switches): ⌘C stores the element, ⌘V clones it into the
+  // CURRENT scene, so elements can be moved/copied between scenes.
+  copySelected() {
+    const el = this.selected;
+    if (el) { this._clipboard = el.toJSON(); toast(t('copied'), 'good'); }
+  }
+  pasteClipboard() {
+    if (!this._clipboard) return;
+    const c = new Element({ ...this._clipboard, id: undefined, x: (this._clipboard.x || 0) + 30, y: (this._clipboard.y || 0) + 30 });
+    this.scene.add(c);
+    this.select(c.id);
+    this.refreshAll();
+    this.scheduleAutosave();
+    toast(t('pasted'), 'good');
+  }
+
   // ---- hand ----
   setHand(hand) {
     this.project.hand = hand;
@@ -514,13 +551,29 @@ export class App {
   _bindKeys() {
     window.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      const mod = e.ctrlKey || e.metaKey;
       if (e.code === 'Space') { e.preventDefault(); this.player.toggle(); this.refreshTransport(); }
       if (e.key === 'Delete' || e.key === 'Backspace') { if (this.selectedId) { e.preventDefault(); this.deleteSelected(); } }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicateSelected(); }
+      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(); }
+      if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicateSelected(); }
       // Undo / Redo — ⌘Z / ⌘⇧Z (and ⌘Y for Windows-style redo)
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); }
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
+      if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); }
+      // Copy / paste elements (works across scenes)
+      if (mod && e.key.toLowerCase() === 'c') { if (this.selectedId) { e.preventDefault(); this.copySelected(); } }
+      if (mod && e.key.toLowerCase() === 'v') { if (this._clipboard) { e.preventDefault(); this.pasteClipboard(); } }
+      // Escape deselects
+      if (e.key === 'Escape') { if (this.selectedId) { e.preventDefault(); this.select(null); } }
+      // Arrow keys nudge the selected element (Shift = larger step)
+      if (this.selectedId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && !mod) {
+        e.preventDefault();
+        const s = e.shiftKey ? 25 : 4;
+        this.nudgeSelected(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0,
+          e.key === 'ArrowUp' ? -s : e.key === 'ArrowDown' ? s : 0);
+      }
+      // +/- resize the selected element
+      if (this.selectedId && !mod && (e.key === '+' || e.key === '=' || e.key === 'Add')) { e.preventDefault(); this.resizeSelected(1.1); }
+      if (this.selectedId && !mod && (e.key === '-' || e.key === '_' || e.key === 'Subtract')) { e.preventDefault(); this.resizeSelected(1 / 1.1); }
     });
   }
 }
