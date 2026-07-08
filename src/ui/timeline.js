@@ -57,12 +57,14 @@ export function buildTimeline(app) {
     const sched = app.scene.schedule(app.project);
     els.forEach((el, idx) => {
       const s = sched.map.get(el.id);
+      // Drag handle uses Pointer Events (not HTML5 drag-and-drop) so reordering works with touch on
+      // tablets/phones as well as mouse/pen. touch-action:none stops the drag from scrolling the list.
+      const handle = h('span', { class: 'drag-handle', title: t('dragReorder'), style: { touchAction: 'none', cursor: 'grab' } }, '⠿');
       const tr = h('div', {
         class: 'track' + (el.id === app.selectedId ? ' selected' : ''),
-        draggable: 'true',
         onClick: () => app.select(el.id),
       },
-        h('span', { class: 'drag-handle', title: t('dragReorder') }, '⠿'),
+        handle,
         thumb(el),
         h('div', { class: 'info' },
           h('div', { class: 'name' }, `${idx + 1}. ${tname(el.name, el.assetId)}`),
@@ -75,14 +77,29 @@ export function buildTimeline(app) {
         ),
       );
 
-      // drag & drop reorder
-      tr.addEventListener('dragstart', (e) => { tr.classList.add('dragging'); e.dataTransfer.setData('text/plain', el.id); });
-      tr.addEventListener('dragend', () => tr.classList.remove('dragging'));
-      tr.addEventListener('dragover', (e) => e.preventDefault());
-      tr.addEventListener('drop', (e) => {
-        e.preventDefault();
-        const fromId = e.dataTransfer.getData('text/plain');
-        if (fromId && fromId !== el.id) { app.scene.reorder(fromId, idx); app.refreshAll(); app.scheduleAutosave(); }
+      // Pointer-based reorder: press the handle, drag over another track, release to drop there.
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        tr.classList.add('dragging');
+        try { handle.setPointerCapture(e.pointerId); } catch {}
+        let targetIdx = idx;
+        const move = (ev) => {
+          const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.track');
+          if (over && over.parentNode === tracks) {
+            targetIdx = [...tracks.children].indexOf(over);
+            tracks.querySelectorAll('.drop-target').forEach((n) => n.classList.remove('drop-target'));
+            if (targetIdx !== idx) over.classList.add('drop-target');
+          }
+        };
+        const up = () => {
+          handle.removeEventListener('pointermove', move);
+          handle.removeEventListener('pointerup', up);
+          tr.classList.remove('dragging');
+          tracks.querySelectorAll('.drop-target').forEach((n) => n.classList.remove('drop-target'));
+          if (targetIdx !== idx) { app.scene.reorder(el.id, targetIdx); app.refreshAll(); app.scheduleAutosave(); }
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', up);
       });
 
       tracks.appendChild(tr);
