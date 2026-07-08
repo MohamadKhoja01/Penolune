@@ -3,6 +3,7 @@
 // drawable path model, and cached. Colorful sets give characters/emoji; line sets give
 // clean whiteboard-style icons.
 import { parseSVG } from '../engine/svgImport.js';
+import { loadIndex, saveIndex } from '../engine/db.js';
 
 const API = 'https://api.iconify.design';
 
@@ -196,13 +197,18 @@ const _collCache = new Map();
 function fetchCollectionIds(prefix) {
   if (_collCache.has(prefix)) return _collCache.get(prefix);
   const pr = (async () => {
+    // IndexedDB first: a warm cache means zero network for this set (works offline too).
+    const cached = await loadIndex(`coll:${prefix}`);
+    if (cached) return cached;
     const r = await fetch(`${API}/collection?prefix=${prefix}`);
     if (!r.ok) throw new Error('collection ' + r.status);
     const j = await r.json();
     const names = new Set(j.uncategorized || []);
     for (const list of Object.values(j.categories || {})) for (const n of list) names.add(n);
     for (const n of j.hidden || []) names.delete(n);
-    return [...names].map((n) => `${prefix}:${n}`);
+    const ids = [...names].map((n) => `${prefix}:${n}`);
+    saveIndex(`coll:${prefix}`, ids); // fire-and-forget persist for next session
+    return ids;
   })();
   _collCache.set(prefix, pr);
   pr.catch(() => _collCache.delete(prefix));
@@ -217,9 +223,13 @@ let _collectionsIndex = null;
 function collectionsIndex() {
   if (_collectionsIndex) return _collectionsIndex;
   _collectionsIndex = (async () => {
+    const cached = await loadIndex('collections');
+    if (cached) return cached;
     const r = await fetch(`${API}/collections`);
     if (!r.ok) throw new Error('collections ' + r.status);
-    return r.json();
+    const j = await r.json();
+    saveIndex('collections', j);
+    return j;
   })();
   _collectionsIndex.catch(() => { _collectionsIndex = null; });
   return _collectionsIndex;
