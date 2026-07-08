@@ -22,6 +22,7 @@ export function buildTopbar(app) {
       menu(h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, icon('folder'), t('file'), '▾'), [
         { icon: 'folder', label: t('importProject'), onClick: () => importProject(app) },
         '-',
+        { icon: 'video', label: t('exportMp4'), onClick: () => exportVideo(app, 'mp4') },
         { icon: 'download', label: t('exportJSON'), onClick: () => exportJSON(app) },
         { icon: 'image', label: t('savePng'), onClick: () => exportPNG(app) },
       ]),
@@ -140,11 +141,13 @@ function exportPNG(app) {
   toast(t('frameSaved'));
 }
 
-async function exportVideo(app) {
-  // Prefer the faster-than-realtime WebCodecs path; fall back to the realtime recorder if the
-  // browser lacks WebCodecs. If neither works, nothing to do.
-  const fast = await FastExporter.supported();
-  if (!fast && !Exporter.supported()) { toast(t('videoUnsupported'), 'danger'); return; }
+async function exportVideo(app, format = 'webm') {
+  // Prefer the faster-than-realtime WebCodecs path; fall back to the realtime recorder (WebM only)
+  // if WebCodecs is unavailable. If neither works, nothing to do.
+  const fast = await FastExporter.supported(format);
+  const canRealtime = format === 'webm' && Exporter.supported();
+  if (!fast && !canRealtime) { toast(t('videoUnsupported'), 'danger'); return; }
+  let ext = format === 'mp4' ? 'mp4' : 'webm';
   app.player.pause();
 
   const bar = h('div', { style: { height: '10px', background: 'var(--bg-3)', borderRadius: '6px', overflow: 'hidden', marginTop: '6px' } });
@@ -164,19 +167,21 @@ async function exportVideo(app) {
     let blob;
     if (fast) {
       try {
-        blob = await new FastExporter(app.project).export({ onProgress });
+        blob = await new FastExporter(app.project, format).export({ onProgress });
       } catch (e) {
-        // WebCodecs path failed mid-run → fall back to the reliable realtime recorder.
+        // WebCodecs path failed mid-run → fall back to the reliable realtime recorder (WebM).
         console.warn('Fast export failed, falling back to realtime:', e);
-        if (!Exporter.supported()) throw e;
+        if (!canRealtime) throw e;
         label.textContent = t('recordingRealtime'); fill.style.width = '0%';
         blob = await new Exporter(app.project, app.audio).export({ onProgress });
+        ext = 'webm'; // the recorder only produces WebM
       }
     } else {
       blob = await new Exporter(app.project, app.audio).export({ onProgress });
+      ext = 'webm';
     }
     label.textContent = t('exportDone');
-    download(`${app.project.name || 'penolune'}.webm`, blob);
+    download(`${app.project.name || 'penolune'}.${ext}`, blob);
     setTimeout(() => backdrop.remove(), 700);
     toast(t('videoExported'), 'good');
   } catch (e) {

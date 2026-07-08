@@ -1,22 +1,46 @@
 import { Renderer } from './renderer.js';
-import { Muxer, ArrayBufferTarget } from 'webm-muxer';
 
 // Faster-than-realtime exporter using WebCodecs: frames are drawn and encoded as fast as the machine
 // allows (a 5-minute video exports in well under a minute) instead of being recorded in real time.
-// Audio is mixed offline into a single track and Opus-encoded, so narration stays perfectly in sync
-// without playing anything back. Falls back to the realtime MediaRecorder path where WebCodecs or the
-// codecs aren't available (see Exporter / topbar). Produces a WebM Blob.
+// Audio is mixed offline into a single track, so narration stays perfectly in sync without playing
+// anything back. Supports two containers: WebM (VP9 + Opus) and MP4 (H.264 + AAC, for iMovie /
+// WhatsApp / phones). Falls back to the realtime MediaRecorder path where WebCodecs or the codecs
+// aren't available (see Exporter / topbar). Produces a Blob.
 export class FastExporter {
-  constructor(project) {
+  constructor(project, format = 'webm') {
     this.project = project;
+    this.format = format; // 'webm' | 'mp4'
     this.renderer = new Renderer();
     this.renderer.project = project;
   }
 
-  static async supported() {
+  // Codec/muxer config for the chosen container. Kept in one place so export() stays format-agnostic.
+  _profile() {
+    if (this.format === 'mp4') {
+      return {
+        mime: 'video/mp4', muxer: () => import('mp4-muxer'),
+        muxVideo: { codec: 'avc', width: this.project.width, height: this.project.height },
+        muxAudio: { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 },
+        muxExtra: { fastStart: 'in-memory' },
+        videoConfig: { codec: 'avc1.640028', avc: { format: 'avc' } },
+        audioCodec: 'mp4a.40.2',
+      };
+    }
+    return {
+      mime: 'video/webm', muxer: () => import('webm-muxer'),
+      muxVideo: { codec: 'V_VP9', width: this.project.width, height: this.project.height, frameRate: this.project.fps || 30 },
+      muxAudio: { codec: 'A_OPUS', numberOfChannels: 2, sampleRate: 48000 },
+      muxExtra: { firstTimestampBehavior: 'offset' },
+      videoConfig: { codec: 'vp09.00.10.08', latencyMode: 'realtime' },
+      audioCodec: 'opus',
+    };
+  }
+
+  static async supported(format = 'webm') {
     if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return false;
+    const codec = format === 'mp4' ? 'avc1.42001f' : 'vp09.00.10.08';
     try {
-      const v = await VideoEncoder.isConfigSupported({ codec: 'vp09.00.10.08', width: 1280, height: 720, bitrate: 4e6, framerate: 30 });
+      const v = await VideoEncoder.isConfigSupported({ codec, width: 1280, height: 720, bitrate: 4e6, framerate: 30 });
       return !!v.supported;
     } catch { return false; }
   }
@@ -56,12 +80,14 @@ export class FastExporter {
     const width = p.width, height = p.height;
     const tl = await this._timeline();
     const hasAudio = tl.scenes.some((s) => s.audioBuf);
+    const profile = this._profile();
 
+    const { Muxer, ArrayBufferTarget } = await profile.muxer();
     const muxer = new Muxer({
       target: new ArrayBufferTarget(),
-      video: { codec: 'V_VP9', width, height, frameRate: fps },
-      ...(hasAudio ? { audio: { codec: 'A_OPUS', numberOfChannels: 2, sampleRate: 48000 } } : {}),
-      firstTimestampBehavior: 'offset',
+      video: profile.muxVideo,
+      ...(hasAudio ? { audio: profile.muxAudio } : {}),
+      ...profile.muxExtra,
     });
 
     // ── Video ────────────────────────────────────────────────────────────────────────────────────
@@ -75,9 +101,8 @@ export class FastExporter {
       error: (e) => { encErr = e; },
     });
     videoEncoder.configure({
-      codec: 'vp09.00.10.08', width, height,
+      ...profile.videoConfig, width, height,
       bitrate: 8_000_000, framerate: fps,
-      latencyMode: 'realtime',
     });
 
     const frameDurUs = Math.round(1_000_000 / fps);
@@ -112,7 +137,7 @@ export class FastExporter {
         output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
         error: (e) => { encErr = e; },
       });
-      audioEncoder.configure({ codec: 'opus', numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 });
+      audioEncoder.configure({ codec: profile.audioCodec, numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 });
 
       const ch0 = mixed.getChannelData(0);
       const ch1 = mixed.numberOfChannels > 1 ? mixed.getChannelData(1) : ch0;
@@ -137,7 +162,7 @@ export class FastExporter {
     if (encErr) throw encErr;
     muxer.finalize();
     onProgress && onProgress(1);
-    return new Blob([muxer.target.buffer], { type: 'video/webm' });
+    return new Blob([muxer.target.buffer], { type: profile.mime });
   }
 
   _sceneAt(tl, t) {

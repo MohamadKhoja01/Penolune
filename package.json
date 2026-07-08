@@ -27,6 +27,7 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
+    "mp4-muxer": "^5.2.2",
     "webm-muxer": "^5.1.4"
   }
 }
