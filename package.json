@@ -22,5 +22,8 @@
   },
   "devDependencies": {
     "vite": "^5.4.0"
+  },
+  "dependencies": {
+    "webm-muxer": "^5.1.4"
   }
 }

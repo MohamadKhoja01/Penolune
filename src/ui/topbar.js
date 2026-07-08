@@ -1,5 +1,6 @@
 import { Project } from '../engine/project.js';
 import { Exporter } from '../engine/exporter.js';
+import { FastExporter } from '../engine/fastExporter.js';
 import { h, icon, toast, modal, menu, studioChooser } from './components.js';
 import { download } from '../engine/util.js';
 import { t, LANGS, getLang, setLang } from './i18n.js';
@@ -140,13 +141,16 @@ function exportPNG(app) {
 }
 
 async function exportVideo(app) {
-  if (!Exporter.supported()) { toast(t('videoUnsupported'), 'danger'); return; }
+  // Prefer the faster-than-realtime WebCodecs path; fall back to the realtime recorder if the
+  // browser lacks WebCodecs. If neither works, nothing to do.
+  const fast = await FastExporter.supported();
+  if (!fast && !Exporter.supported()) { toast(t('videoUnsupported'), 'danger'); return; }
   app.player.pause();
 
   const bar = h('div', { style: { height: '10px', background: 'var(--bg-3)', borderRadius: '6px', overflow: 'hidden', marginTop: '6px' } });
   const fill = h('div', { style: { height: '100%', width: '0%', background: 'linear-gradient(90deg,var(--accent),var(--accent-2))', transition: 'width .1s' } });
   bar.appendChild(fill);
-  const label = h('div', { style: { fontSize: '13px', color: 'var(--text-dim)', marginTop: '8px' } }, t('recordingRealtime'));
+  const label = h('div', { style: { fontSize: '13px', color: 'var(--text-dim)', marginTop: '8px' } }, fast ? t('encodingFast') : t('recordingRealtime'));
   const body = h('div', {},
     h('p', { style: { fontSize: '13px', color: 'var(--text-dim)' } }, t('exportSummary', { n: app.project.scenes.length, dur: fmt(app.project.totalDuration()) })),
     bar, label,
@@ -155,11 +159,22 @@ async function exportVideo(app) {
   backdrop.appendChild(h('div', { class: 'modal' }, h('h2', {}, t('exportVideoTitle')), body));
   document.body.appendChild(backdrop);
 
+  const onProgress = (p) => { fill.style.width = `${Math.round(p * 100)}%`; };
   try {
-    const exporter = new Exporter(app.project, app.audio);
-    const blob = await exporter.export({
-      onProgress: (p) => { fill.style.width = `${Math.round(p * 100)}%`; },
-    });
+    let blob;
+    if (fast) {
+      try {
+        blob = await new FastExporter(app.project).export({ onProgress });
+      } catch (e) {
+        // WebCodecs path failed mid-run → fall back to the reliable realtime recorder.
+        console.warn('Fast export failed, falling back to realtime:', e);
+        if (!Exporter.supported()) throw e;
+        label.textContent = t('recordingRealtime'); fill.style.width = '0%';
+        blob = await new Exporter(app.project, app.audio).export({ onProgress });
+      }
+    } else {
+      blob = await new Exporter(app.project, app.audio).export({ onProgress });
+    }
     label.textContent = t('exportDone');
     download(`${app.project.name || 'penolune'}.webm`, blob);
     setTimeout(() => backdrop.remove(), 700);

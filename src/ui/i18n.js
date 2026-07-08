@@ -211,6 +211,7 @@ const D = {
   frameSaved: { en: 'Current frame saved', ar: 'تم حفظ الإطار الحالي', tr: 'Geçerli kare kaydedildi' },
   videoUnsupported: { en: 'Your browser does not support video export', ar: 'متصفحك لا يدعم تصدير الفيديو', tr: 'Tarayıcınız video dışa aktarmayı desteklemiyor' },
   recordingRealtime: { en: 'Recording in real time… keep the tab open.', ar: 'جارٍ التسجيل في الزمن الحقيقي… اترك التبويب مفتوحاً.', tr: 'Gerçek zamanlı kaydediliyor… sekmeyi açık tutun.' },
+  encodingFast: { en: 'Encoding at full speed…', ar: 'جارٍ الترميز بأقصى سرعة…', tr: 'Tam hızda kodlanıyor…' },
   exportSummary: { en: 'Exporting {n} scene(s) ({dur}) as WebM.', ar: 'سيتم تصدير {n} مشهد ({dur}) بصيغة WebM.', tr: '{n} sahne ({dur}) WebM olarak dışa aktarılıyor.' },
   exportVideoTitle: { en: 'Export video', ar: 'تصدير الفيديو', tr: 'Video dışa aktar' },
   exportDone: { en: 'Done! Downloading…', ar: 'اكتمل! جارٍ التنزيل…', tr: 'Tamamlandı! İndiriliyor…' },
