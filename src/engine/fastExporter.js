@@ -78,9 +78,15 @@ export class FastExporter {
     return await tmp.decodeAudioData(ab);
   }
 
-  // onProgress(0..1) → Promise<Blob>
-  async export({ onProgress } = {}) {
+  // onProgress(0..1) → Promise<Blob>. `signal` (optional AbortSignal) cancels between frames /
+  // audio chunks: the encoders are torn down and an AbortError is thrown so the caller can bail.
+  async export({ onProgress, signal } = {}) {
     const p = this.project;
+    const abortIfNeeded = (enc) => {
+      if (!signal?.aborted) return;
+      for (const e of enc) { try { e.close(); } catch {} }
+      throw new DOMException('Export cancelled', 'AbortError');
+    };
     const fps = p.fps || 30;
     const width = p.width, height = p.height;
     const tl = await this._timeline();
@@ -116,6 +122,7 @@ export class FastExporter {
 
     for (let i = 0; i < totalFrames; i++) {
       if (encErr) throw encErr;
+      abortIfNeeded([videoEncoder]);
       const t = i / fps;
       const si = this._sceneAt(tl, t);
       const local = t - si.start;
@@ -149,6 +156,7 @@ export class FastExporter {
       const CHUNK = 24000; // 0.5s at 48k
       for (let off = 0; off < ch0.length; off += CHUNK) {
         if (encErr) throw encErr;
+        abortIfNeeded([videoEncoder, audioEncoder]);
         const n = Math.min(CHUNK, ch0.length - off);
         const planar = new Float32Array(n * 2);
         planar.set(ch0.subarray(off, off + n), 0);

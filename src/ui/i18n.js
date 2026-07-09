@@ -221,6 +221,8 @@ const D = {
   exportSummary: { en: 'Exporting {n} scene(s) ({dur}) as WebM.', ar: 'سيتم تصدير {n} مشهد ({dur}) بصيغة WebM.', tr: '{n} sahne ({dur}) WebM olarak dışa aktarılıyor.' },
   exportVideoTitle: { en: 'Export video', ar: 'تصدير الفيديو', tr: 'Video dışa aktar' },
   exportDone: { en: 'Done! Downloading…', ar: 'اكتمل! جارٍ التنزيل…', tr: 'Tamamlandı! İndiriliyor…' },
+  cancelling: { en: 'Cancelling…', ar: 'جارٍ الإلغاء…', tr: 'İptal ediliyor…' },
+  exportCancelled: { en: 'Export cancelled.', ar: 'تم إلغاء التصدير.', tr: 'Dışa aktarma iptal edildi.' },
   videoExported: { en: 'Video exported', ar: 'تم تصدير الفيديو', tr: 'Video dışa aktarıldı' },
   exportFailed: { en: 'Export failed: {msg}', ar: 'فشل التصدير: {msg}', tr: 'Dışa aktarma başarısız: {msg}' },
 

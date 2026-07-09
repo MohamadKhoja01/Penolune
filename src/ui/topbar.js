@@ -150,30 +150,40 @@ async function exportVideo(app, format = 'webm') {
   const fill = h('div', { style: { height: '100%', width: '0%', background: 'linear-gradient(90deg,var(--accent),var(--accent-2))', transition: 'width .1s' } });
   bar.appendChild(fill);
   const label = h('div', { style: { fontSize: '13px', color: 'var(--text-dim)', marginTop: '8px' } }, fast ? t('encodingFast') : t('recordingRealtime'));
+
+  // Cancel button aborts the encoder between frames and rejects with an AbortError, which we
+  // treat as a quiet cancellation (no error toast, no downloaded file).
+  const controller = new AbortController();
+  const cancelBtn = h('button', { class: 'btn', onClick: () => { cancelBtn.disabled = true; label.textContent = t('cancelling'); controller.abort(); } }, t('cancel'));
   const body = h('div', {},
     h('p', { style: { fontSize: '13px', color: 'var(--text-dim)' } }, t('exportSummary', { n: app.project.scenes.length, dur: fmt(app.project.totalDuration()) })),
     bar, label,
+    h('div', { class: 'actions', style: { marginTop: '14px' } }, cancelBtn),
   );
   const backdrop = h('div', { class: 'modal-backdrop' });
   backdrop.appendChild(h('div', { class: 'modal' }, h('h2', {}, t('exportVideoTitle')), body));
   document.body.appendChild(backdrop);
 
+  const signal = controller.signal;
+  const isAbort = (e) => e && (e.name === 'AbortError' || signal.aborted);
   const onProgress = (p) => { fill.style.width = `${Math.round(p * 100)}%`; };
   try {
     let blob;
     if (fast) {
       try {
-        blob = await new FastExporter(app.project, format).export({ onProgress });
+        blob = await new FastExporter(app.project, format).export({ onProgress, signal });
       } catch (e) {
+        // A user cancel must NOT silently fall back to the realtime recorder — rethrow it.
+        if (isAbort(e)) throw e;
         // WebCodecs path failed mid-run → fall back to the reliable realtime recorder (WebM).
         console.warn('Fast export failed, falling back to realtime:', e);
         if (!canRealtime) throw e;
         label.textContent = t('recordingRealtime'); fill.style.width = '0%';
-        blob = await new Exporter(app.project, app.audio).export({ onProgress });
+        blob = await new Exporter(app.project, app.audio).export({ onProgress, signal });
         ext = 'webm'; // the recorder only produces WebM
       }
     } else {
-      blob = await new Exporter(app.project, app.audio).export({ onProgress });
+      blob = await new Exporter(app.project, app.audio).export({ onProgress, signal });
       ext = 'webm';
     }
     label.textContent = t('exportDone');
@@ -181,9 +191,9 @@ async function exportVideo(app, format = 'webm') {
     setTimeout(() => backdrop.remove(), 700);
     toast(t('videoExported'), 'good');
   } catch (e) {
-    console.error(e);
     backdrop.remove();
-    toast(t('exportFailed', { msg: e.message }), 'danger');
+    if (isAbort(e)) { toast(t('exportCancelled'), 'warn'); }
+    else { console.error(e); toast(t('exportFailed', { msg: e.message }), 'danger'); }
   } finally {
     app.player.draw();
   }

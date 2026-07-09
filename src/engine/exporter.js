@@ -24,8 +24,9 @@ export class Exporter {
     return cands.find((c) => MediaRecorder.isTypeSupported(c)) || 'video/webm';
   }
 
-  // onProgress(0..1), returns Promise<Blob>
-  async export({ onProgress } = {}) {
+  // onProgress(0..1), returns Promise<Blob>. `signal` (optional AbortSignal) stops the recording
+  // early and rejects with an AbortError instead of resolving a partial video.
+  async export({ onProgress, signal } = {}) {
     const p = this.project;
     const canvas = document.createElement('canvas');
     canvas.width = p.width;
@@ -100,14 +101,22 @@ export class Exporter {
       }
     };
 
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      let cancelled = false;
       rec.onstop = () => {
         if (this.audio) {
           this.audio.stop();
           this.audio.unloadVoiceOver();
         }
+        if (cancelled) return reject(new DOMException('Export cancelled', 'AbortError'));
         resolve(new Blob(chunks, { type: 'video/webm' }));
       };
+      if (signal) {
+        signal.addEventListener('abort', () => {
+          cancelled = true;
+          try { rec.stop(); } catch { reject(new DOMException('Export cancelled', 'AbortError')); }
+        }, { once: true });
+      }
       rec.start();
 
       // Event-driven playback: we render each scene at its own local time and only advance
