@@ -1,9 +1,11 @@
 // Renders the optional AI Director modal panel with script editor and builder controls.
 import { h, toast } from './components.js';
 import { t } from './i18n.js';
-import { generateScript, completeJSON } from '../ai/providers.js';
-import { buildProject } from '../ai/builder.js';
-import { VOICE_CATALOG, voiceId } from '../ai/voices.js';
+import { generateScript, completeJSON, normalizeScene } from '../ai/providers.js';
+import { buildProject, estimateSpeechDuration, generateVoiceoverAudio } from '../ai/builder.js';
+import { VOICE_CATALOG, voiceId, resolveVoice } from '../ai/voices.js';
+import { searchIcons, iconUrl } from '../data/online.js';
+import { narrationWindows, naturalDrawTime } from '../ai/timing.js';
 
 let modalEl = null;
 
@@ -72,6 +74,8 @@ export function showAiPanel(app) {
   let progress = 0;
   let progressMsg = '';
 
+  let visualStyle = localStorage.getItem('ai_visual_style') || 'mixed';
+
   const saveSettings = () => {
     localStorage.setItem('ai_provider', provider);
     localStorage.setItem('ai_apikey', apiKey);
@@ -81,6 +85,7 @@ export function showAiPanel(app) {
     localStorage.setItem('tts_voice', ttsVoice);
     localStorage.setItem('ai_search_enabled', String(isSearchEnabled));
     localStorage.setItem('ai_target_duration', targetDuration);
+    localStorage.setItem('ai_visual_style', visualStyle);
   };
 
   // Ask the model to rewrite ONE scene in place, keeping the language and topic but making it fresh
@@ -113,8 +118,8 @@ export function showAiPanel(app) {
       system, user,
     });
     const ns = out && (Array.isArray(out.elements) ? out : out.scene || (Array.isArray(out.scenes) && out.scenes[0]));
-    if (!ns || !Array.isArray(ns.elements)) throw new Error('bad scene');
-    return { name: ns.name || scene.name, layout: ns.layout || scene.layout || 'split', narration: ns.narration || '', elements: ns.elements };
+    if (!ns) throw new Error('bad scene');
+    return normalizeScene(ns, scene.name);
   };
 
   const render = () => {
@@ -278,6 +283,20 @@ export function showAiPanel(app) {
         h('span', {}, t('smartSearch') || 'Search the internet & summarize books/articles')
       ));
 
+      // Visual Style selector
+      const styleSelect = h('select', {
+        style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)' },
+        onChange: (e) => {
+          visualStyle = e.target.value;
+          saveSettings();
+        }
+      },
+        h('option', { value: 'mixed', selected: visualStyle === 'mixed' }, rtl ? 'مزيج تلقائي (ملون للأشياء وخطوط للأفكار)' : 'Mixed Auto (Color for objects, lines for concepts)'),
+        h('option', { value: 'color', selected: visualStyle === 'color' }, rtl ? 'ملون بالكامل (رسوم ملونة زاهية)' : 'Vivid Color Only (Flat illustrations)'),
+        h('option', { value: 'line', selected: visualStyle === 'line' }, rtl ? 'خطي بالكامل (أبيض وأسود مبسط)' : 'Monochrome Line Art Only (Black & White)')
+      );
+      form.appendChild(h('div', { class: 'field', style: { marginTop: '8px' } }, h('label', {}, rtl ? 'النمط البصري للرسومات:' : 'Visual Drawing Style:'), styleSelect));
+
       // Duration selector
       const durationSelect = h('select', {
         style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)' },
@@ -318,11 +337,32 @@ export function showAiPanel(app) {
               toast(t('promptRequired') || 'Please enter a description first.', 'danger');
               return;
             }
+            let stepsTimer = null;
             try {
               phase = 'loading';
               progressMsg = t('connectingAi');
               progress = 20;
               render();
+
+              // Dynamic step-by-step progress messages during AI script generation
+              let stepIdx = 0;
+              const steps = [
+                { prg: 25, msg: t('connectingAi') },
+                { prg: 40, msg: t('dir') === 'rtl' ? 'جاري تحليل الفكرة وبناء الهيكل العام للمشاهد...' : 'Analyzing concept and structuring scenes...' },
+                { prg: 55, msg: t('dir') === 'rtl' ? 'جاري كتابة التعليق الصوتي وصياغة السرد...' : 'Drafting voiceover narration and dialog...' },
+                { prg: 70, msg: t('dir') === 'rtl' ? 'جاري تصميم وتوزيع العناصر المرئية والأيقونات...' : 'Designing visual layouts and selecting icons...' },
+                { prg: 85, msg: t('dir') === 'rtl' ? 'جاري استكمال كتابة السيناريو وتهيئة المزامنة...' : 'Compiling script and matching timings...' }
+              ];
+              stepsTimer = setInterval(() => {
+                if (phase !== 'loading' || stepIdx >= steps.length - 1) {
+                  clearInterval(stepsTimer);
+                  return;
+                }
+                stepIdx++;
+                progress = steps[stepIdx].prg;
+                progressMsg = steps[stepIdx].msg;
+                render();
+              }, 4500);
 
               script = await generateScript({
                 provider,
@@ -336,6 +376,7 @@ export function showAiPanel(app) {
 
               // Force voice setting matches user override
               script.voice = { enabled: isVoiceEnabled, lang: script.lang || 'en' };
+              precalculateScriptTimings(script);
 
               phase = 'preview';
               render();
@@ -343,8 +384,10 @@ export function showAiPanel(app) {
               toast(t('aiGenerateFailed', { msg: err.message }) || `Error: ${err.message}`, 'danger');
               phase = 'input';
               render();
+            } finally {
+              if (stepsTimer) clearInterval(stepsTimer);
             }
-          } 
+          }
         }, t('generateScript') || 'Generate Script')
       );
       container.appendChild(actions);
@@ -361,6 +404,57 @@ export function showAiPanel(app) {
         onInput: (e) => { script.title = e.target.value; }
       });
       preview.appendChild(h('div', { class: 'field' }, h('label', {}, t('videoTitle') || 'Video Title'), titleInput));
+
+      // Friendly guide box to explain preview capabilities
+      const guideBox = h('div', {
+        style: {
+          background: 'rgba(59, 130, 246, 0.1)',
+          border: '1px solid rgba(59, 130, 246, 0.2)',
+          borderRadius: '8px',
+          padding: '10px 12px',
+          fontSize: '12px',
+          color: 'var(--text)',
+          lineHeight: '1.5',
+          marginBottom: '14px',
+          display: 'flex',
+          gap: '8px',
+          alignItems: 'flex-start'
+        }
+      },
+        h('span', { style: { fontSize: '12px', fontWeight: 'bold', color: 'var(--accent)' } }, rtl ? '[توضيح]' : '[Guide]'),
+        h('div', {},
+          rtl 
+            ? 'هنا يمكنك مراجعة وتعديل السيناريو قبل تحويله لفيديو. اضغط على زر "تجربة وتوليد الصوت" لتجربة نطق كل مشهد، واضغط على الرسوم المقترحة بالأسفل لاستبدالها فوراً، أو اضبط أزمنة الرسم والتوقف بالثواني كما تشاء!'
+            : 'Here you can review and edit your script before building the video. Click the "Generate & Listen" button to preview scene narration, click any suggested icons to swap them, or adjust delays and drawing speeds in seconds as you wish!'
+        )
+      );
+      preview.appendChild(guideBox);
+
+      // Global Narrator voice selector inside Phase 2 (Preview Phase)
+      const langGroupNames = { ar: 'العربية', en: 'English', tr: 'Türkçe' };
+      const genderMark = (g) => (g === 'f' ? (rtl ? '(أنثى)' : '(Female)') : (rtl ? '(ذكر)' : '(Male)'));
+      const voiceOption = (v) => h('option', { value: voiceId(v), selected: ttsVoice === voiceId(v) },
+        `${v.top ? (rtl ? '[مميز] ' : '[Best] ') : ''}${v.label} ${genderMark(v.gender)}`);
+      
+      const previewVoiceSelect = h('select', {
+        style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)', fontSize: '13px' },
+        onChange: (e) => {
+          ttsVoice = e.target.value;
+          localStorage.setItem('tts_voice', ttsVoice);
+          saveSettings();
+          toast(rtl ? `تم تغيير الصوت. يمكنك الضغط على "تجربة وتوليد الصوت" بالأسفل لسماع النبرة الجديدة!` : `Voice updated. Click "Generate & Listen" on any scene below to hear it!`, 'info');
+          render();
+        }
+      },
+        h('option', { value: 'random', selected: ttsVoice === 'random' }, (t('voiceRandom') || 'Automatic — random voice').replace('🎲', '')),
+        ...Object.entries(VOICE_CATALOG).map(([lg, voices]) =>
+          h('optgroup', { label: langGroupNames[lg] || lg },
+            ...[...voices].sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0)).map(voiceOption)
+          )
+        )
+      );
+      
+      preview.appendChild(h('div', { class: 'field', style: { marginBottom: '14px' } }, h('label', {}, rtl ? 'صوت المعلق الصوتي للفيديو:' : 'Narrator voice for this video:'), previewVoiceSelect));
 
       // Scenes container
       const scenesList = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } });
@@ -407,6 +501,7 @@ export function showAiPanel(app) {
                 try {
                   const ns = await regenerateScene(sIdx);
                   script.scenes[sIdx] = ns;
+                  precalculateScriptTimings(script);
                   render();
                   toast(t('sceneRegenerated', { n: sIdx + 1 }), 'good');
                 } catch (err) {
@@ -414,7 +509,7 @@ export function showAiPanel(app) {
                   toast(t('sceneRegenFailed', { msg: err.message }), 'danger');
                 }
               }
-            }, '🔄'),
+            }, rtl ? 'تحديث المشهد' : 'Update Scene'),
             // Delete scene
             h('button', {
               class: 'btn small',
@@ -425,13 +520,68 @@ export function showAiPanel(app) {
         );
         sceneCard.appendChild(cardHeader);
 
-        // Narration text area
+        // Narration text area with preview audio options
+        const audioPlayerContainer = h('div', { style: { marginTop: '4px' } });
+        
+        const updatePlayer = () => {
+          audioPlayerContainer.innerHTML = '';
+          if (scene._previewAudioUrl) {
+            audioPlayerContainer.appendChild(h('audio', {
+              src: scene._previewAudioUrl,
+              controls: true,
+              style: { height: '32px', width: '100%', borderRadius: '4px' }
+            }));
+          }
+        };
+        updatePlayer();
+        
+        const previewBtn = h('button', {
+          class: 'btn small',
+          style: { padding: '2px 8px', fontSize: '11px', background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' },
+          onClick: async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            const oldTxt = btn.textContent;
+            btn.textContent = rtl ? 'جاري توليد الصوت...' : 'Generating audio...';
+            
+            try {
+              const activeVoice = resolveVoice(script.lang || 'en', ttsVoice);
+              const url = await generateVoiceoverAudio(scene.narration, script.lang || 'en', activeVoice);
+              if (url) {
+                scene._previewAudioUrl = url;
+                updatePlayer();
+                toast(rtl ? 'تم توليد المعاينة الصوتية بنجاح!' : 'Audio preview generated successfully!', 'good');
+              } else {
+                toast(rtl ? 'فشل توليد الصوت.' : 'Failed to generate audio.', 'danger');
+              }
+            } catch (err) {
+              toast(err.message, 'danger');
+            } finally {
+              btn.disabled = false;
+              btn.textContent = oldTxt;
+            }
+          }
+        }, rtl ? 'تجربة وتوليد الصوت' : 'Generate & Listen');
+
         const narrInput = h('textarea', {
           rows: 2,
           style: { width: '100%', padding: '6px', borderRadius: '4px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)', fontSize: '13px' },
-          onInput: (e) => { scene.narration = e.target.value; }
+          onInput: (e) => {
+            scene.narration = e.target.value;
+            precalculateScriptTimings(script);
+          }
         }, scene.narration || '');
-        sceneCard.appendChild(h('div', { class: 'field' }, h('label', { style: { fontSize: '12px', color: 'var(--text-dim)' } }, t('narrationLabel') || 'Voice Narration Speech'), narrInput));
+
+        const narrLabelRow = h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' } },
+          h('label', { style: { fontSize: '12px', color: 'var(--text-dim)', fontWeight: 'bold' } }, t('narrationLabel') || 'Voice Narration Speech'),
+          previewBtn
+        );
+        
+        sceneCard.appendChild(h('div', { class: 'field' },
+          narrLabelRow,
+          narrInput,
+          audioPlayerContainer
+        ));
 
         // Elements header
         sceneCard.appendChild(h('div', { style: { fontSize: '12px', fontWeight: 'bold', margin: '4px 0 0' } }, t('visualsList') || 'Whiteboard Elements:'));
@@ -481,7 +631,147 @@ export function showAiPanel(app) {
               onClick: () => { scene.elements.splice(eIdx, 1); render(); }
             }, '✕')
           );
-          elementsWrap.appendChild(elRow);
+
+          const group = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, elRow);
+
+          if (el.kind === 'icon' && el.icon) {
+            const pickerDiv = h('div', { 
+              style: { 
+                display: 'flex', 
+                gap: '6px', 
+                flexWrap: 'wrap', 
+                marginTop: '2px', 
+                marginLeft: '58px',
+                marginRight: rtl ? '58px' : '0',
+                padding: '4px 8px',
+                borderRadius: '6px',
+                background: 'var(--bg-3)',
+                border: '1px dashed var(--border)',
+                alignItems: 'center',
+                minHeight: '34px'
+              } 
+            }, h('span', { style: { fontSize: '10px', color: 'var(--text-dim)', marginRight: '4px' } }, rtl ? 'البدائل:' : 'Alts:'));
+
+            const query = el.icon.split(':').pop();
+            const kind = visualStyle === 'line' ? 'line' : 'color';
+
+            searchIcons(query, kind, 8)
+              .then(icons => {
+                if (icons && icons.length > 0) {
+                  icons.forEach(id => {
+                    const img = h('img', {
+                      src: iconUrl(id, kind),
+                      title: id,
+                      style: {
+                        width: '24px',
+                        height: '24px',
+                        padding: '2px',
+                        borderRadius: '4px',
+                        background: '#ffffff',
+                        border: el.icon === id ? '2px solid var(--accent)' : '1px solid var(--border)',
+                        cursor: 'pointer',
+                        objectFit: 'contain'
+                      },
+                      onClick: () => {
+                        el.icon = id;
+                        render();
+                      }
+                    });
+                    pickerDiv.appendChild(img);
+                  });
+                } else {
+                  pickerDiv.appendChild(h('span', { style: { fontSize: '11px', color: 'var(--text-dim)' } }, '—'));
+                }
+              })
+              .catch(() => {});
+
+            group.appendChild(pickerDiv);
+          }
+
+          // Add timing settings row below each element
+          const timingRow = h('div', {
+            style: {
+              display: 'flex',
+              gap: '14px',
+              alignItems: 'center',
+              marginLeft: '58px',
+              marginRight: rtl ? '58px' : '0',
+              marginTop: '4px',
+              fontSize: '11px',
+              color: 'var(--text-dim)',
+              background: 'rgba(255, 255, 255, 0.02)',
+              padding: '6px 10px',
+              borderRadius: '6px',
+              border: '1px solid var(--border)',
+              width: 'fit-content',
+              flexWrap: 'wrap'
+            }
+          },
+            h('span', { style: { fontWeight: '600', color: 'var(--accent)' } }, rtl ? 'توقيت الحركة (بالثواني):' : 'Animation Timing (sec):'),
+            // Delay input
+            h('label', { 
+              title: rtl ? 'الوقت المستغرق بالثواني قبل بدء رسم هذا العنصر' : 'Time in seconds to wait before starting to draw this element',
+              style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'help' } 
+            },
+              h('span', {}, rtl ? 'تأخير:' : 'Delay:'),
+              h('input', {
+                type: 'number',
+                step: '0.1',
+                min: '0',
+                value: el.delay !== undefined ? el.delay : 0,
+                style: { width: '48px', padding: '2px 4px', borderRadius: '4px', background: 'var(--bg-2)', color: 'var(--text)', border: '1px solid var(--border)', fontSize: '11px', fontWeight: 'bold', textAlign: 'center' },
+                onInput: (e) => { el.delay = parseFloat(e.target.value) || 0; }
+              })
+            ),
+            // Draw time input
+            h('label', { 
+              title: rtl ? 'الوقت المستغرق بالثواني لرسم العنصر بالكامل (رقم أكبر يعني رسم أبطأ)' : 'Time in seconds to draw the element (larger number = slower drawing speed)',
+              style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'help' } 
+            },
+              h('span', {}, rtl ? 'رسم:' : 'Draw:'),
+              h('input', {
+                type: 'number',
+                step: '0.1',
+                min: '0.1',
+                value: el.drawTime !== undefined ? el.drawTime : 1.5,
+                style: { width: '48px', padding: '2px 4px', borderRadius: '4px', background: 'var(--bg-2)', color: 'var(--text)', border: '1px solid var(--border)', fontSize: '11px', fontWeight: 'bold', textAlign: 'center' },
+                onInput: (e) => { el.drawTime = parseFloat(e.target.value) || 0.1; }
+              })
+            ),
+            // Pause input
+            h('label', { 
+              title: rtl ? 'الوقت المستغرق بالثواني بعد انتهاء الرسم وقبل الانتقال للتالي' : 'Time in seconds to hold/pause after drawing finishes before starting the next element',
+              style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'help' } 
+            },
+              h('span', {}, rtl ? 'توقف:' : 'Pause:'),
+              h('input', {
+                type: 'number',
+                step: '0.1',
+                min: '0',
+                value: el.pause !== undefined ? el.pause : 1.0,
+                style: { width: '48px', padding: '2px 4px', borderRadius: '4px', background: 'var(--bg-2)', color: 'var(--text)', border: '1px solid var(--border)', fontSize: '11px', fontWeight: 'bold', textAlign: 'center' },
+                onInput: (e) => { el.pause = parseFloat(e.target.value) || 0; }
+              })
+            ),
+            // Reset to Auto button
+            h('button', {
+              class: 'btn small',
+              style: { padding: '2px 6px', fontSize: '10px', background: 'rgba(255,255,255,0.06)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px', borderRadius: '4px' },
+              title: rtl ? 'إعادة حساب التوقيت تلقائياً بناءً على سرعة نطق المعلق' : 'Reset to auto-calculated timing based on narration pace',
+              onClick: () => {
+                delete el.delay;
+                delete el.drawTime;
+                delete el.pause;
+                precalculateScriptTimings(script);
+                render();
+              }
+            }, 
+              h('span', { style: { fontSize: '9px', color: 'var(--text-dim)' } }, rtl ? 'إعادة ضبط تلقائي' : 'Reset Auto')
+            )
+          );
+          group.appendChild(timingRow);
+
+          elementsWrap.appendChild(group);
         });
         sceneCard.appendChild(elementsWrap);
 
@@ -498,6 +788,7 @@ export function showAiPanel(app) {
             const k = newElKind.value;
             const newEl = k === 'icon' ? { kind: k, icon: 'star', label: '' } : { kind: k, text: t('newItem') };
             scene.elements.push(newEl);
+            precalculateScriptTimings(script);
             render();
           }
         }, '+ ' + (t('addElement') || 'Add'));
@@ -518,6 +809,7 @@ export function showAiPanel(app) {
             narration: '',
             elements: [{ kind: 'title', text: t('newSceneTitle') }]
           });
+          precalculateScriptTimings(script);
           render();
         }
       }, '+ ' + (t('addScene') || 'Add New Scene'));
@@ -569,9 +861,9 @@ export function showAiPanel(app) {
       // --- Phase 3: Loading / Progress ---
       const loader = h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', padding: '40px 0', flex: '1' } },
         h('div', { class: 'ico', style: { width: '50px', height: '50px', border: '4px solid var(--border)', borderTopColor: 'var(--accent)', borderRadius: '50%', animation: 'spin 1s linear infinite' } }),
-        h('div', { style: { fontSize: '15px', fontWeight: 'bold', color: 'var(--text)' } }, progressMsg),
+        h('div', { style: { fontSize: '15px', fontWeight: 'bold', color: 'var(--text)', textAlign: 'center', padding: '0 20px' } }, progressMsg),
         h('div', { style: { width: '100%', height: '8px', background: 'var(--bg-3)', borderRadius: '4px', overflow: 'hidden' } },
-          h('div', { style: { width: `${progress}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.3s ease' } })
+          h('div', { class: 'animated-progress-bar', style: { width: `${progress}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.3s ease', borderRadius: '4px' } })
         )
       );
       container.appendChild(loader);
@@ -587,4 +879,54 @@ export function showAiPanel(app) {
   };
 
   render();
+}
+
+export function precalculateScriptTimings(script) {
+  if (!script || !script.scenes) return;
+  const zoomOverhead = 0.2;
+  const lang = script.lang || 'en';
+  
+  script.scenes.forEach((sc) => {
+    const voiceDuration = estimateSpeechDuration(sc.narration, lang);
+    const usableEnd = Math.max(zoomOverhead + 1.2, voiceDuration - 0.15);
+    
+    const elements = sc.elements || [];
+    elements.forEach(el => {
+      if (el.kind === 'title' || el.kind === 'bullet' || el.kind === 'text') {
+        el.type = 'text';
+      } else {
+        el.type = 'shape';
+      }
+    });
+
+    const windows = narrationWindows(elements, sc.narration || '', zoomOverhead, usableEnd);
+    
+    let cursor = 0;
+    elements.forEach((el, idx) => {
+      const [wStart, wEnd] = windows[idx] || [zoomOverhead, usableEnd];
+      const lead = idx === 0 ? zoomOverhead : 0;
+      const delay = el.delay !== undefined ? el.delay : Math.max(idx === 0 ? 0 : 0.05, wStart - cursor - lead);
+      const drawStart = cursor + delay + lead;
+      const slot = Math.max(0.6, wEnd - drawStart);
+      
+      const isLast = idx === elements.length - 1;
+      const natural = naturalDrawTime(el);
+      
+      const hold = isLast ? (el.type === 'text' ? 1.5 : 1.2)
+                          : (el.type === 'text' ? 1.0 : 0.8);
+      
+      const targetDraw = slot - hold;
+      const maxDraw = Math.max(natural * 2.5, 5.0);
+      const minDraw = 0.4;
+      
+      const draw = el.drawTime !== undefined ? el.drawTime : Math.min(maxDraw, Math.max(minDraw, targetDraw));
+      const finalHold = el.pause !== undefined ? el.pause : Math.max(0.1, slot - draw);
+      
+      el.drawTime = el.drawTime !== undefined ? el.drawTime : +draw.toFixed(2);
+      el.pause = el.pause !== undefined ? el.pause : +finalHold.toFixed(2);
+      el.delay = el.delay !== undefined ? el.delay : +delay.toFixed(2);
+      
+      cursor = drawStart + el.drawTime + el.pause;
+    });
+  });
 }

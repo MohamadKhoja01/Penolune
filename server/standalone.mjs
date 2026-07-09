@@ -14,7 +14,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { edgeTTSNode, sanitizeVoice, sanitizeRate } from './edgeTTSNode.mjs';
+import { edgeTTSNode, sanitizeVoice, sanitizeRate, sanitizePitch } from './edgeTTSNode.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
@@ -49,16 +49,16 @@ async function handleTTS(req, res) {
   let body;
   try { body = await readBody(req); }
   catch { res.writeHead(413, { 'Access-Control-Allow-Origin': '*' }); return res.end('payload too large'); }
-  let text = '', lang = 'en', voice = null, rate = null;
+  let text = '', lang = 'en', voice = null, rate = null, pitch = null;
   try {
     const j = JSON.parse(body || '{}');
-    text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate);
+    text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate); pitch = sanitizePitch(j.pitch);
   } catch {}
   if (!text) { res.writeHead(400); return res.end('missing text'); }
   if (text.length > MAX_TTS_CHARS) { res.writeHead(413, { 'Access-Control-Allow-Origin': '*' }); return res.end('text too long'); }
   const t0 = Date.now();
   try {
-    const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }) });
+    const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }), ...(pitch && { pitch }) });
     res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     res.end(mp3);
     console.log(`[edge-tts] ✅ ${lang}${voice ? ` · ${voice.name}` : ''} · ${mp3.length} bytes · ${Date.now() - t0}ms · "${text.slice(0, 40)}…"`);

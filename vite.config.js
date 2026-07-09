@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { edgeTTSNode, sanitizeVoice, sanitizeRate } from './server/edgeTTSNode.mjs';
+import { edgeTTSNode, sanitizeVoice, sanitizeRate, sanitizePitch } from './server/edgeTTSNode.mjs';
 
 const MAX_TTS_CHARS = 5000;      // one scene's narration is a few hundred chars; cap well above
 const MAX_BODY_BYTES = 64 * 1024; // reject oversized payloads before they buffer unbounded
@@ -17,16 +17,16 @@ function edgeTtsPlugin() {
         req.on('data', (c) => { body += c; if (body.length > MAX_BODY_BYTES) { tooLarge = true; req.destroy(); } });
         req.on('end', async () => {
           if (tooLarge) { res.statusCode = 413; return res.end('payload too large'); }
-          let text = '', lang = 'en', voice = null, rate = null;
+          let text = '', lang = 'en', voice = null, rate = null, pitch = null;
           try {
             const j = JSON.parse(body || '{}');
-            text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate);
+            text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate); pitch = sanitizePitch(j.pitch);
           } catch {}
           if (!text) { res.statusCode = 400; return res.end('missing text'); }
           if (text.length > MAX_TTS_CHARS) { res.statusCode = 413; return res.end('text too long'); }
           const t0 = Date.now();
           try {
-            const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }) });
+            const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }), ...(pitch && { pitch }) });
             res.setHeader('Content-Type', 'audio/mpeg');
             res.setHeader('Cache-Control', 'no-store');
             res.end(mp3);

@@ -77,6 +77,15 @@ export function sanitizeRate(r) {
   return m[0];
 }
 
+// Validate a client-supplied prosody pitch ("-2Hz", "+1Hz", "+10%") before it enters the SSML; anything
+// outside the strict shape (or a silly magnitude) -> null, and the default pitch is used.
+export function sanitizePitch(p) {
+  const m = /^([+-])(\d{1,2})(%|Hz)$/i.exec(String(p || ''));
+  if (!m || Number(m[2]) > 50) return null;
+  return m[0];
+}
+
+
 // Sec-MS-GEC token: current time in Windows file-time ticks (100 ns units since 1601), floored to
 // the nearest 5-minute boundary, concatenated with the trusted token, SHA-256, upper hex.
 export function gecToken(nowMs = Date.now()) {

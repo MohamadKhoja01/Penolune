@@ -28,10 +28,15 @@ function blobToDataUrl(blob) {
 // voices rush and it amplifies their robotic feel), so it defaults to -6%; any language can be
 // overridden via localStorage.tts_rate (e.g. '-10%' / '+5%'). Timing stays perfectly in sync
 // because the drawing schedule is built from the MEASURED audio duration downstream.
-async function generateVoiceoverAudio(text, lang, voice = null) {
+export async function generateVoiceoverAudio(text, lang, voice = null) {
   const provider = localStorage.getItem('ai_provider') || 'gemini';
   const apiKey = localStorage.getItem('ai_apikey') || '';
-  const rate = localStorage.getItem('tts_rate') || (lang === 'ar' ? '-6%' : '+0%');
+  
+  const voiceRate = voice && voice.rate ? voice.rate : (lang === 'ar' ? '-6%' : '+0%');
+  const rate = localStorage.getItem('tts_rate') || voiceRate;
+  
+  const voicePitch = voice && voice.pitch ? voice.pitch : '+0Hz';
+  const pitch = localStorage.getItem('tts_pitch') || voicePitch;
 
   // 0) Microsoft Edge neural TTS — free, no key, natural voices, returns a real MP3.
   if (localStorage.getItem('tts_disable_edge') !== '1') {
@@ -45,7 +50,7 @@ async function generateVoiceoverAudio(text, lang, voice = null) {
       const resp = await fetch(ttsEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, lang, voice, rate }),
+        body: JSON.stringify({ text, lang, voice, rate, pitch }),
       });
       if (resp.ok) {
         const blob = await resp.blob();
@@ -55,7 +60,7 @@ async function generateVoiceoverAudio(text, lang, voice = null) {
 
     // 0b) Fallback: try Edge directly from the browser (works only where the WS isn't blocked).
     try {
-      const url = await edgeTTS(text, lang, { rate, ...(voice && { voice }) });
+      const url = await edgeTTS(text, lang, { rate, pitch, ...(voice && { voice }) });
       if (url) return url;
     } catch (e) {
       console.warn('Edge TTS unavailable, trying next provider:', e);
@@ -95,6 +100,45 @@ async function generateVoiceoverAudio(text, lang, voice = null) {
 
 // translateArabicIcon + its Arabic→English icon dictionary live in src/data/arDict.js now,
 // shared with the manual library search (imported at the top of this file).
+
+// Clean and normalize multi-word queries to their canonical single-word keywords.
+// This prevents bad icons when the LLM outputs descriptive phrases (like "growth chart" or "red car")
+export function normalizeIconQuery(query) {
+  let q = String(query || '').toLowerCase().trim().replace(/[-_]+/g, ' ');
+  
+  // Map common multi-word phrases to canonical single keywords
+  const phraseMap = {
+    'growth chart': 'chart',
+    'bar chart': 'chart',
+    'pie chart': 'chart',
+    'bar graph': 'chart',
+    'saving money': 'piggy',
+    'credit card': 'card',
+    'money bag': 'money-bag',
+    'light bulb': 'lightbulb',
+    'graduation cap': 'graduation-cap',
+    'test tube': 'test-tube',
+    'speech bubble': 'message',
+    'chat bubble': 'message',
+    'magnifying glass': 'magnifier',
+    'alarm clock': 'clock',
+    'world map': 'map',
+    'trending up': 'chart',
+    'trending down': 'chart-down',
+    'artificial intelligence': 'robot',
+    'digital technology': 'laptop'
+  };
+
+  if (phraseMap[q]) return phraseMap[q];
+
+  // If it still has spaces, extract the last word as the primary noun
+  if (q.includes(' ')) {
+    const words = q.split(/\s+/);
+    return words[words.length - 1];
+  }
+
+  return q.replace(/\s+/g, '-');
+}
 
 // Score how literally an icon id's NAME matches a search query, so we can pick the most exact
 // drawing (e.g. "clock" over "clock-hour-4", "stethoscope" over "heart-rate-monitor") instead
@@ -277,21 +321,32 @@ async function gatherIconCandidates(iconQuery, labelQuery, isIconUsed) {
   };
   const queries = [...new Set([norm(iconQuery), norm(labelQuery)].filter(Boolean))];
   const out = new Map();
+  const style = (typeof localStorage !== 'undefined' && localStorage.getItem('ai_visual_style')) || 'mixed';
+  
   for (const q of queries) {
     if (q.length < 2) continue;
     const emojiQ = COLOR_OBJECTS[q] || q;
+    
+    const fetchColor = style === 'mixed' || style === 'color';
+    const fetchLine = style === 'mixed' || style === 'line';
+
     const [colorIds, lineIds] = await Promise.all([
-      searchCombined(emojiQ, 'color', 20).catch(() => []),
-      searchCombined(q, 'line', 20).catch(() => []),
+      fetchColor ? searchCombined(emojiQ, 'color', 20).catch(() => []) : Promise.resolve([]),
+      fetchLine ? searchCombined(q, 'line', 20).catch(() => []) : Promise.resolve([]),
     ]);
-    for (const id of colorIds) {
-      if (!AI_COLOR_EXCLUDE.test(id) && !isIconUsed(id) && !out.has(id)) {
-        out.set(id, { id, kind: 'color', score: iconNameScore(id, emojiQ) });
+
+    if (fetchColor) {
+      for (const id of colorIds) {
+        if (!AI_COLOR_EXCLUDE.test(id) && !isIconUsed(id) && !out.has(id)) {
+          out.set(id, { id, kind: 'color', score: iconNameScore(id, emojiQ) });
+        }
       }
     }
-    for (const id of lineIds) {
-      if (!AI_LINE_EXCLUDE.test(id) && !isIconUsed(id) && !out.has(id)) {
-        out.set(id, { id, kind: 'line', score: iconNameScore(id, q) });
+    if (fetchLine) {
+      for (const id of lineIds) {
+        if (!AI_LINE_EXCLUDE.test(id) && !isIconUsed(id) && !out.has(id)) {
+          out.set(id, { id, kind: 'line', score: iconNameScore(id, q) });
+        }
       }
     }
   }
@@ -327,7 +382,7 @@ async function iconThumb(id, kind) {
 // Claude) every candidate is attached as an actual IMAGE, so the model judges the artwork with
 // its eyes, not by guessing from the file name. Any failure returns {} — the builder silently
 // falls back to keyword scoring, so this can never break a build.
-async function aiPickIcons(sceneNarration, iconRequests) {
+async function aiPickIcons(projectTitle, sceneNarration, iconRequests) {
   if (!iconRequests.length) return {};
   const provider = localStorage.getItem('ai_provider') || 'gemini';
   const apiKey = localStorage.getItem('ai_apikey') || '';
@@ -349,19 +404,39 @@ async function aiPickIcons(sceneNarration, iconRequests) {
   }
 
   const system =
-    'You are the visual director of a whiteboard explainer video. For each element you receive its concept keyword, '
-    + 'its on-board label, and a list of AVAILABLE drawings (icon ids' + (images.length ? ', each also attached as an image so you can SEE the artwork' : ' — the part after ":" names the artwork') + '). '
-    + 'Pick the ONE candidate whose drawing best illustrates that element\'s idea as spoken in the narration. '
-    + 'Judge the ARTWORK itself: clear, instantly recognizable, literal depiction of the exact thing mentioned — '
-    + 'never a loose association, never a visually confusing or overly detailed drawing. Prefer vivid emoji-style '
-    + 'colour art for concrete objects and clean line icons for abstract concepts. '
-    + 'You MUST choose only from the given candidates, and every element must get a DIFFERENT drawing. '
-    + 'If no candidate fits an element at all, use "none" for it. '
-    + 'Return ONLY JSON: {"picks": {"<element index>": "<chosen icon id or none>"}}.';
+    `You are the visual director of a whiteboard explainer video.
+Your task is to select the absolute best drawing (icon) for each visual element in the scene.
+
+Overall video topic/title: "${projectTitle}"
+Scene voiceover narration: "${sceneNarration}"
+
+For each element, you receive:
+1. The element index
+2. Its concept keyword (English)
+3. Its on-board label (often in the video's language, e.g. Arabic)
+4. A list of available candidate icon IDs (e.g. "fluent-emoji-flat:toothbrush").
+${images.length ? 'You are also provided with the actual image of each candidate so you can SEE the artwork.' : 'The part after ":" in the candidate ID names the artwork (e.g. "flat:toothbrush" is a toothbrush).'}
+
+CRITICAL GUIDELINES FOR THE BEST MATCH:
+1. CONTEXTUAL ACCURACY: Choose the drawing that fits the specific sentence and meaning spoken in the narration and the element's label under the overall topic "${projectTitle}".
+   - Example: If the topic is "dental health" and the concept is "brush", pick a toothbrush, NOT a paintbrush.
+   - Example: If the label says "احمِ حسابك" (Protect your account) and the candidate has "shield" or "key", choose those over general objects.
+2. VISUAL QUALITY: Choose drawings that are clean, instantly recognizable, and represent the exact concrete thing. Avoid drawings that are visually confusing, messy, or overly detailed.
+3. CONCRETE VS ABSTRACT: Prefer vivid full-color emoji art for concrete objects (e.g., rocket, apple, gear) and clean line icons for abstract symbols (e.g., strategy, network).
+4. AESTHETIC HARMONY & RELEVANCE: Prefer high-quality curated sets. For line icons, prioritize 'tabler', 'lucide', or 'ph' (Phosphor) sets. For color drawings, prioritize 'fluent-emoji-flat' or 'flat-color-icons'. Avoid selecting ugly or generic glyphs.
+5. MEANINGFUL METAPHORS: Choose the candidate that best captures the metaphorical or symbolic essence of the sentence (e.g., "growth" -> chart/sprout, "protection" -> shield, "time management" -> clock/calendar).
+6. UNIQUE PICKS: You MUST choose only from the given candidates. Every element in the scene must get a DIFFERENT drawing. If no candidate fits at all, use "none".
+
+Return ONLY JSON format: {"picks": {"<element index>": "<chosen icon id or none>"}}.`;
+
   const user = JSON.stringify({
-    narration: sceneNarration,
+    projectTitle,
+    sceneNarration,
     elements: reqs.map((r) => ({
-      index: r.eIndex, concept: r.keyword, label: r.label, candidates: r.candidates.map((c) => c.id),
+      index: r.eIndex,
+      concept: r.keyword,
+      label: r.label,
+      candidates: r.candidates.map((c) => c.id),
     })),
   });
   try {
@@ -420,7 +495,25 @@ export async function buildProject(scriptJson, onProgress) {
     if (raw.length > 4) raw = raw.replace(/s$/, ''); // crude singularize: sparkles ≈ sparkle
     return raw;
   };
-  const isIconUsed = (nameOrId) => usedIcons.has(nameOrId) || usedCanon.has(canonKeyOf(nameOrId));
+  const isIconUsed = (nameOrId) => {
+    if (usedIcons.has(nameOrId)) return true;
+    const canon = canonKeyOf(nameOrId);
+    if (usedCanon.has(canon)) return true;
+
+    // Check if the canonical name shares any meaningful word (length >= 3)
+    // with any already used canonical name. This prevents using e.g., "red-apple"
+    // and "apple", or "alarm-clock" and "clock", while allowing "car" and "card".
+    const getWords = (k) => k.split(/[-_]+/).filter(w => w.length >= 3);
+    const newWords = getWords(canon);
+    
+    for (const u of usedCanon) {
+      const uWords = getWords(u);
+      for (const nw of newWords) {
+        if (uWords.includes(nw)) return true;
+      }
+    }
+    return false;
+  };
   const markIconUsed = (nameOrId) => { usedIcons.add(nameOrId); usedCanon.add(canonKeyOf(nameOrId)); };
   // Fallback alternatives when an icon is repeated
   // Descriptive fallback keywords for each concept — the words that DESCRIBE the same drawing. When
@@ -536,9 +629,10 @@ export async function buildProject(scriptJson, onProgress) {
     // A. Generate voiceover and get duration
     let voiceDuration = 5.0; // Default fallback
     if (sc.narration) {
-      updateProgress(t('generatingVoiceover', { n: sIndex + 1 }));
+      updateProgress(t('generatingVoiceover', { n: sIndex + 1 }) + (rtl ? ' (جاري الاتصال بخادم الصوت...)' : ' (connecting to TTS server...)'));
       const ttsUrl = await generateVoiceoverAudio(sc.narration, lang, narratorVoice);
       if (ttsUrl) {
+        updateProgress(t('generatingVoiceover', { n: sIndex + 1 }) + (rtl ? ' (جاري قياس طول المقطع الصوتي...)' : ' (measuring voiceover length...)'));
         voiceDuration = await getAudioDuration(ttsUrl, sc.narration, lang);
         sceneData.audio = {
           name: t('narrationAudioName', { n: sIndex + 1 }),
@@ -558,6 +652,7 @@ export async function buildProject(scriptJson, onProgress) {
     // The picks are validated against the candidate lists; anything missing falls back to the
     // keyword-scoring resolution below, so builds never depend on this call succeeding.
     const elementsData = sc.elements || [];
+    updateProgress(t('processingScene', { n: sIndex + 1 }) + (rtl ? ' (جاري البحث عن الرسوم والمشاهد...)' : ' (matching elements and visual assets...)'));
     const iconRequests = [];
     // Without a usable model there is no one to ask — skip the candidate gathering entirely.
     const canAskAI = !!localStorage.getItem('ai_apikey') || (localStorage.getItem('ai_provider') || 'gemini') === 'custom';
@@ -569,16 +664,18 @@ export async function buildProject(scriptJson, onProgress) {
           .filter(({ item }) => item.kind === 'icon' && !String(item.icon || '').startsWith('fluent-emoji-flat:'))
       : [];
     const gathered = await Promise.all(iconEls.map(({ item }) =>
-      gatherIconCandidates(translateArabicIcon(item.icon || ''), translateArabicIcon(item.label || ''), isIconUsed)));
+      gatherIconCandidates(normalizeIconQuery(translateArabicIcon(item.icon || '')), normalizeIconQuery(translateArabicIcon(item.label || '')), isIconUsed)));
     iconEls.forEach(({ item, eIndex }, i) => {
       const candidates = gathered[i] || [];
       if (candidates.length > 1) {
         iconRequests.push({ eIndex, keyword: item.icon || '', label: item.label || '', candidates });
       }
     });
-    const aiPicks = await aiPickIcons(sc.narration || '', iconRequests);
+    const aiPicks = await aiPickIcons(scriptJson.title || '', sc.narration || '', iconRequests);
     const candidateKind = new Map();
     for (const r of iconRequests) for (const c of r.candidates) candidateKind.set(c.id, c.kind);
+
+    const style = (typeof localStorage !== 'undefined' && localStorage.getItem('ai_visual_style')) || 'mixed';
 
     // B. Resolve elements (shapes, texts, icons)
     for (let eIndex = 0; eIndex < elementsData.length; eIndex++) {
@@ -602,9 +699,9 @@ export async function buildProject(scriptJson, onProgress) {
         });
 
       } else if (item.kind === 'icon') {
-        const iconQuery = translateArabicIcon(item.icon || '');
+        const iconQuery = normalizeIconQuery(translateArabicIcon(item.icon || ''));
         const labelText = item.label || '';
-        const labelQuery = translateArabicIcon(labelText);
+        const labelQuery = normalizeIconQuery(translateArabicIcon(labelText));
         let asset = null;
         let finalIconName = '';
 
@@ -622,16 +719,26 @@ export async function buildProject(scriptJson, onProgress) {
         // close synonyms, then the element's LABEL (which describes the concept in words — far
         // more relevant than a generic icon when the keyword can't be resolved), and only as an
         // absolute last resort a few common fallbacks so a scene is never left with a blank slot.
+        const normIQ = iconQuery.toLowerCase().trim();
+        const canonIQ = (!normIQ.startsWith('fluent-emoji-flat:') && ICON_ALIASES[normIQ]) || normIQ;
         const candidateQueries = [iconQuery];
-        const alts = iconAlternatives[iconQuery.toLowerCase().trim()] || [];
+        
+        const alts = iconAlternatives[canonIQ] || [];
         candidateQueries.push(...alts);
-        if (labelQuery && labelQuery.toLowerCase().trim() !== iconQuery.toLowerCase().trim()) {
-          candidateQueries.push(labelQuery);
-          candidateQueries.push(...(iconAlternatives[labelQuery.toLowerCase().trim()] || []));
+        
+        if (labelQuery) {
+          const normLQ = labelQuery.toLowerCase().trim();
+          if (normLQ !== normIQ) {
+            const canonLQ = (!normLQ.startsWith('fluent-emoji-flat:') && ICON_ALIASES[normLQ]) || normLQ;
+            candidateQueries.push(labelQuery);
+            candidateQueries.push(...(iconAlternatives[canonLQ] || []));
+          }
         }
         candidateQueries.push('sparkle', 'lightbulb', 'target', 'book', 'gear', 'rocket', 'shield', 'clock', 'cloud', 'globe');
 
-        if (!asset) for (const query of candidateQueries) {
+        const uniqueQueries = [...new Set(candidateQueries.filter(Boolean))];
+
+        if (!asset) for (const query of uniqueQueries) {
           let cleanQuery = query.toLowerCase().trim();
           if (!cleanQuery) continue;
           // Normalize concept variants → one reliable keyword (e.g. "teamwork"→handshake,
@@ -652,7 +759,7 @@ export async function buildProject(scriptJson, onProgress) {
 
           // 2. Direct fluent emoji
           if (cleanQuery.startsWith('fluent-emoji-flat:')) {
-            if (!isIconUsed(cleanQuery)) {
+            if (style !== 'line' && !isIconUsed(cleanQuery)) {
               try {
                 asset = await fetchIcon(cleanQuery, 'color');
                 if (asset) {
@@ -664,71 +771,62 @@ export async function buildProject(scriptJson, onProgress) {
             continue;
           }
 
-          // 2.5 Try vivid COLOUR emoji FIRST for any concrete noun — the modern explainer look, and
-          // it opens the AI up to thousands of full-colour objects, not a hand-list. The emoji sets
-          // have NO glyphs for abstract words (verified: "strategy", "teamwork" → nothing), so we
-          // require a STRONG literal name match before accepting one; abstract concepts score low
-          // and fall through to the clean monochrome line search below. COLOR_OBJECTS is now just an
-          // override map that fixes the handful of nouns whose bare word resolves badly (car→tram,
-          // moon→invisible new-moon, diamond→♦ card suit), so we trust its top hit directly.
-          const override = COLOR_OBJECTS[cleanQuery];
-          const emojiQ = override || cleanQuery;
-          if (emojiQ.length >= 3) {
+          // 2.5 Try vivid COLOUR emoji FIRST for any concrete noun
+          if (style !== 'line') {
+            const override = COLOR_OBJECTS[cleanQuery];
+            const emojiQ = override || cleanQuery;
+            if (emojiQ.length >= 3) {
+              try {
+                const ids = (await searchCombined(emojiQ, 'color', 24))
+                  .filter(id => !AI_COLOR_EXCLUDE.test(id) && !isIconUsed(id));
+                const scored = ids
+                  .map(id => ({ id, score: iconNameScore(id, emojiQ) }))
+                  .sort((a, b) => b.score - a.score);
+                const pick = override ? (scored[0] && scored[0].id) : (scored[0] && scored[0].score >= 60 ? scored[0].id : null);
+                if (pick) {
+                  asset = await fetchIcon(pick, 'color');
+                  if (asset) { finalIconName = pick; break; }
+                }
+              } catch (e) {}
+            }
+          }
+
+          // 3. Search local library first
+          if (style !== 'color') {
+            const localMatch = LIBRARY
+              .map(a => ({ a, score: Math.max(iconNameScore(a.id, cleanQuery), iconNameScore(a.name, cleanQuery)) }))
+              .filter(x => x.score >= 74 && !isIconUsed(x.a.id))
+              .sort((x, y) => y.score - x.score)[0];
+            if (localMatch) {
+              asset = localMatch.a;
+              finalIconName = localMatch.a.id;
+              break;
+            }
+          }
+
+          // 4. Fetch online Iconify search results
+          if (style !== 'color') {
             try {
-              // Combined = remote search + every LOCAL name match across the complete emoji sets,
-              // so the AI picks from the full universe of coloured drawings, not a shortlist.
-              // Brand/file-icon sets are excluded (module-level AI_COLOR_EXCLUDE): their names
-              // collide with real objects and a stray logo inside an explainer reads as a mistake.
-              const ids = (await searchCombined(emojiQ, 'color', 24))
-                .filter(id => !AI_COLOR_EXCLUDE.test(id) && !isIconUsed(id));
-              const scored = ids
-                .map(id => ({ id, score: iconNameScore(id, emojiQ) }))
-                .sort((a, b) => b.score - a.score);
-              const pick = override ? (scored[0] && scored[0].id) : (scored[0] && scored[0].score >= 60 ? scored[0].id : null);
-              if (pick) {
-                asset = await fetchIcon(pick, 'color');
-                if (asset) { finalIconName = pick; break; }
+              const ids = (await searchCombined(cleanQuery, 'line', 32)).filter(id => !AI_LINE_EXCLUDE.test(id));
+              const unused = ids.filter(id => !isIconUsed(id));
+              const strong = unused
+                .map(id => ({ id, score: iconNameScore(id, cleanQuery) }))
+                .filter(x => x.score >= 70)
+                .sort((x, y) => y.score - x.score)
+                .map(x => x.id);
+              const ordered = strong.length ? strong : unused;
+              let foundUnused = false;
+              for (const id of ordered) {
+                asset = await fetchIcon(id, 'line');
+                if (asset) {
+                  finalIconName = id;
+                  foundUnused = true;
+                  break;
+                }
               }
+              if (foundUnused) break;
             } catch (e) {}
           }
-
-          // 3. Search local library first — prefer the STRONGEST literal match (all query words
-          // present), never a loose substring, so "cat" can't resolve to "category".
-          const localMatch = LIBRARY
-            .map(a => ({ a, score: Math.max(iconNameScore(a.id, cleanQuery), iconNameScore(a.name, cleanQuery)) }))
-            .filter(x => x.score >= 74 && !isIconUsed(x.a.id))
-            .sort((x, y) => y.score - x.score)[0];
-          if (localMatch) {
-            asset = localMatch.a;
-            finalIconName = localMatch.a.id;
-            break;
-          }
-
-          // 4. Fetch online Iconify search results and take the BEST-matching unused icon, not
-          // merely the first. If the search surfaced a strong literal name match (e.g. an exact
-          // or prefix hit) we use it; otherwise we keep the engine's own relevance order so
-          // semantic matches (email → envelope, saving money → piggy-bank) still work.
-          try {
-            // Brand-logo line sets are likewise kept out of AI scenes (module-level exclude).
-            const ids = (await searchCombined(cleanQuery, 'line', 32)).filter(id => !AI_LINE_EXCLUDE.test(id));
-            const unused = ids.filter(id => !isIconUsed(id));
-            const strong = unused
-              .map(id => ({ id, score: iconNameScore(id, cleanQuery) }))
-              .filter(x => x.score >= 70)
-              .sort((x, y) => y.score - x.score)
-              .map(x => x.id);
-            const ordered = strong.length ? strong : unused;
-            let foundUnused = false;
-            for (const id of ordered) {
-              asset = await fetchIcon(id, 'line');
-              if (asset) {
-                finalIconName = id;
-                foundUnused = true;
-                break;
-              }
-            }
-            if (foundUnused) break;
-          } catch (e) {}
         }
 
         // If we successfully resolved an SVG asset
@@ -761,6 +859,9 @@ export async function buildProject(scriptJson, onProgress) {
       }
 
       if (el) {
+        if (item.drawTime !== undefined) el.drawTime = Number(item.drawTime);
+        if (item.pause !== undefined) el.pause = Number(item.pause);
+        if (item.delay !== undefined) el.delay = Number(item.delay);
         sceneData.elements.push(el);
       }
     }
@@ -790,27 +891,31 @@ export async function buildProject(scriptJson, onProgress) {
         // schedule() adds the 0.2s zoom transition AFTER the first element's delay, so its pen
         // actually starts at delay + 0.2 — account for it so the anchor lands on the window.
         const lead = idx === 0 ? zoomOverhead : 0;
-        const delay = Math.max(idx === 0 ? 0 : 0.05, wStart - cursor - lead);
+        const delay = el.delay !== undefined ? el.delay : Math.max(idx === 0 ? 0 : 0.05, wStart - cursor - lead);
         const drawStart = cursor + delay + lead;
         const slot = Math.max(0.6, wEnd - drawStart);
 
-        // Draw at a natural pace within the slot; the remainder is the read beat. The last
-        // element may stretch a little more (the pen keeps moving through the closing words)
-        // and holds longer for the closing zoom-out — but it is CAPPED by its natural time,
-        // so a long audio tail becomes hold, never a crawling pen.
         const isLast = idx === elCount - 1;
         const natural = naturalDrawTime(el);
-        const minHold = isLast ? (el.type === 'text' ? 1.0 : 0.7)
-                               : (el.type === 'text' ? 0.9 : 0.5);
-        let draw = Math.min(Math.max(0.5, slot * (isLast ? 0.8 : 0.75)),
-                            natural * (isLast ? 1.6 : 1.35));
-        if (slot - draw < minHold) draw = Math.max(0.4, slot - minHold);
-        const hold = Math.max(0.1, slot - draw);
+        
+        // Define a clean pause (hold) at the end of the slot
+        const hold = isLast ? (el.type === 'text' ? 1.5 : 1.2)
+                            : (el.type === 'text' ? 1.0 : 0.8);
+                            
+        // Target draw time is slot minus the hold pause, so drawing spans the spoken sentence
+        const targetDraw = slot - hold;
+        
+        // Allow stretching up to 2.5 times the natural duration so it matches the voice pace
+        const maxDraw = Math.max(natural * 2.5, 5.0);
+        const minDraw = 0.4;
+        
+        const draw = el.drawTime !== undefined ? el.drawTime : Math.min(maxDraw, Math.max(minDraw, targetDraw));
+        const finalHold = el.pause !== undefined ? el.pause : Math.max(0.1, slot - draw);
 
         el.drawTime = +draw.toFixed(2);
-        el.pause = +hold.toFixed(2);
+        el.pause = +finalHold.toFixed(2);
         el.delay = +delay.toFixed(2);
-        cursor = drawStart + draw + hold; // == schedule()'s holdEnd for this element
+        cursor = drawStart + el.drawTime + el.pause; // == schedule()'s holdEnd for this element
       });
     }
 
@@ -832,7 +937,7 @@ export async function buildProject(scriptJson, onProgress) {
 // speech, and the whole drawing timeline is built from THIS estimate — a wrong estimate makes the
 // visuals race ahead of (or lag behind) the voice. Calibrated so a full multi-sentence narration
 // lands within a few tenths of the browser's real spoken duration.
-function estimateSpeechDuration(textVal, lang) {
+export function estimateSpeechDuration(textVal, lang) {
   const chars = String(textVal || '').replace(/\s+/g, '').length || 1;
   // Measured browser-TTS pace (seconds per non-space character). The rate already absorbs the
   // brief pauses at sentence boundaries, so no separate per-sentence term is needed.
@@ -860,7 +965,9 @@ function getAudioDuration(url, text = '', lang = 'en') {
       if (resolved) return;
       resolved = true;
       cleanup();
-      resolve((a.duration || getFallback()) + 0.15);
+      const dur = a.duration;
+      const valid = isFinite(dur) && dur > 0 && dur < 3600;
+      resolve((valid ? dur : getFallback()) + 0.15);
     };
     
     const onError = () => {

@@ -3,7 +3,8 @@ import { getSystemPrompt } from './prompt.js';
 
 export async function generateScript({ provider, apiKey, model, prompt, customEndpoint, searchEnabled, durationMode, signal }) {
   const systemPrompt = getSystemPrompt(durationMode, searchEnabled);
-  return completeJSON({ provider, apiKey, model, customEndpoint, signal, searchEnabled, system: systemPrompt, user: prompt });
+  const rawScript = await completeJSON({ provider, apiKey, model, customEndpoint, signal, searchEnabled, system: systemPrompt, user: prompt });
+  return normalizeScript(rawScript);
 }
 
 // Which providers can actually SEE attached images (multimodal chat models).
@@ -181,4 +182,124 @@ function cleanJsonString(str) {
   }
   
   return cleaned;
+}
+
+export function normalizeScene(scene, defaultName = 'Scene') {
+  if (!scene || typeof scene !== 'object') return { name: defaultName, layout: 'split', narration: '', elements: [] };
+
+  const normalizedScene = {};
+  const sceneKeyMap = {
+    'name': 'name', 'الاسم': 'name', 'اسم': 'name', 'sahne adı': 'name', 'ad': 'name',
+    'layout': 'layout', 'التخطيط': 'layout', 'تخطيط': 'layout', 'düzen': 'layout',
+    'narration': 'narration', 'السرد': 'narration', 'التعليق': 'narration', 'تعليق': 'narration', 'anlatım': 'narration',
+    'elements': 'elements', 'العناصر': 'elements', 'عناصر': 'elements', 'öğeler': 'elements', 'elemanlar': 'elements'
+  };
+
+  for (const [key, val] of Object.entries(scene)) {
+    const k = key.toLowerCase().trim();
+    if (sceneKeyMap[k]) {
+      normalizedScene[sceneKeyMap[k]] = val;
+    }
+  }
+
+  normalizedScene.name = normalizedScene.name || defaultName;
+  normalizedScene.layout = normalizedScene.layout || 'split';
+  normalizedScene.narration = normalizedScene.narration || '';
+  normalizedScene.renderMode = 'whiteboard'; // Always enforce whiteboard mode for AI scenes to keep progressive pen drawings
+  normalizedScene.elements = Array.isArray(normalizedScene.elements) ? normalizedScene.elements : [];
+
+  // Normalize layout value
+  let layout = String(normalizedScene.layout).toLowerCase().trim();
+  const layoutMap = {
+    'split': 'split', 'انقسام': 'split', 'مقسم': 'split',
+    'comparison': 'comparison', 'مقارنة': 'comparison', 'مقارنه': 'comparison', 'karşılaştırma': 'comparison',
+    'steps': 'steps', 'خطوات': 'steps', 'مراحل': 'steps', 'adım': 'steps', 'adımlar': 'steps',
+    'central': 'central', 'مركزي': 'central', 'تركيز': 'central', 'merkez': 'central'
+  };
+  normalizedScene.layout = layoutMap[layout] || 'split';
+
+  // Normalize elements
+  normalizedScene.elements = normalizedScene.elements.map(item => {
+    if (!item || typeof item !== 'object') return null;
+
+    const normalizedItem = { ...item };
+
+    // Normalize element keys
+    const itemKeyMap = {
+      'kind': 'kind', 'نوع': 'kind', 'النوع': 'kind', 'tip': 'kind',
+      'text': 'text', 'نص': 'text', 'النص': 'text', 'metin': 'text',
+      'icon': 'icon', 'رمز': 'icon', 'الرمز': 'icon', 'أيقونة': 'icon', 'أيقونه': 'icon', 'ikon': 'icon', 'simge': 'icon',
+      'label': 'label', 'ملصق': 'label', 'الملصق': 'label', 'etiket': 'label'
+    };
+
+    for (const [key, val] of Object.entries(item)) {
+      const k = key.toLowerCase().trim();
+      if (itemKeyMap[k]) {
+        normalizedItem[itemKeyMap[k]] = val;
+      }
+    }
+
+    // Normalize kind value
+    let kind = String(normalizedItem.kind || '').toLowerCase().trim();
+    if (['title', 'عنوان', 'العنوان', 'başlık', 'baslik'].includes(kind)) {
+      normalizedItem.kind = 'title';
+    } else if (['icon', 'أيقونة', 'أيقونه', 'رمز', 'الرمز', 'صورة', 'صوره', 'ikon', 'simge', 'image', 'svg', 'shape'].includes(kind)) {
+      normalizedItem.kind = 'icon';
+    } else if (['bullet', 'نقطة', 'نقاط', 'تعداد', 'تعداد نقطي', 'madde', 'nokta'].includes(kind)) {
+      normalizedItem.kind = 'bullet';
+    } else if (['text', 'نص', 'النص', 'كتابة', 'metin', 'yazı', 'yazi'].includes(kind)) {
+      normalizedItem.kind = 'text';
+    } else {
+      // Guess kind based on properties
+      if (normalizedItem.icon) normalizedItem.kind = 'icon';
+      else if (normalizedItem.text) normalizedItem.kind = 'text';
+      else normalizedItem.kind = 'text';
+    }
+
+    // Populate properties correctly
+    if (normalizedItem.kind === 'icon') {
+      normalizedItem.icon = normalizedItem.icon || normalizedItem.text || '';
+      normalizedItem.label = normalizedItem.label || '';
+      delete normalizedItem.text;
+    } else {
+      normalizedItem.text = normalizedItem.text || normalizedItem.icon || normalizedItem.label || '';
+      delete normalizedItem.icon;
+      delete normalizedItem.label;
+    }
+
+    normalizedItem.anim = normalizedItem.kind === 'icon' ? 'draw' : 'write'; // Enforce draw/write to prevent instantaneous loading
+    return normalizedItem;
+  }).filter(Boolean);
+
+  return normalizedScene;
+}
+
+export function normalizeScript(script) {
+  if (!script || typeof script !== 'object') return { title: 'New Video', lang: 'en', scenes: [] };
+
+  const normalized = {};
+
+  // Normalize top-level keys
+  const topKeyMap = {
+    'title': 'title', 'عنوان': 'title', 'العنوان': 'title', 'başlık': 'title',
+    'lang': 'lang', 'اللغة': 'lang', 'اللغه': 'lang', 'dil': 'lang',
+    'scenes': 'scenes', 'المشاهد': 'scenes', 'مشاهد': 'scenes', 'sahneler': 'scenes', 'sahne': 'scenes'
+  };
+
+  for (const [key, val] of Object.entries(script)) {
+    const k = key.toLowerCase().trim();
+    if (topKeyMap[k]) {
+      normalized[topKeyMap[k]] = val;
+    }
+  }
+
+  normalized.title = normalized.title || 'New Video';
+  normalized.lang = normalized.lang || 'en';
+  normalized.scenes = Array.isArray(normalized.scenes) ? normalized.scenes : [];
+
+  normalized.scenes = normalized.scenes.map((scene, sIdx) => {
+    return normalizeScene(scene, `Scene ${sIdx + 1}`);
+  }).filter(Boolean);
+
+  return normalized;
 }

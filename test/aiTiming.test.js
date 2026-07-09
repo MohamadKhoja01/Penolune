@@ -5,23 +5,14 @@ const icon = (ink = 900) => ({ type: 'shape', kind: 'icon', paths: [{ d: 'x'.rep
 const text = (kind, t) => ({ type: 'text', kind, text: t });
 
 describe('narrationWindows', () => {
-  it('allocates elements to sentences by spoken length, not by index', () => {
-    // Short opener + long second sentence, 7 elements: the old index mapping crammed
-    // title + 3 icons onto the short opener (they raced), here the opener gets 1 element
-    // and the long sentence gets 6 — windows come out roughly even.
-    const narration = 'التسويق مهم. يعتمد نجاح أي مشروع اليوم على فهم أدوات التسويق الرقمي الحديثة مثل البريد والتحليلات والإعلانات الممولة عبر المنصات.';
-    const els = [text('title', 'عنوان'), icon(), icon(), icon(), icon(), icon(), text('bullet', 'نص')];
-    const windows = narrationWindows(els, narration, 0.2, 14);
-    expect(windows).toHaveLength(7);
-    const spans = windows.map(([a, b]) => b - a);
-    const ratio = Math.max(...spans) / Math.min(...spans);
-    expect(ratio).toBeLessThan(2.5); // old mapping produced >5× spread → fast-then-slow
-    // windows are contiguous & ordered
-    for (let i = 1; i < windows.length; i++) {
-      expect(windows[i][0]).toBeGreaterThanOrEqual(windows[i - 1][1] - 1e-9);
-    }
+  it('allocates elements to sentences by index order, aligning drawings with their corresponding sentences', () => {
+    const narration = 'التسويق مهم. يعتمد نجاح المشروع على فهم الأدوات.';
+    const els = [text('title', 'عنوان'), icon()];
+    const windows = narrationWindows(els, narration, 0.2, 10);
+    expect(windows).toHaveLength(2);
     expect(windows[0][0]).toBeCloseTo(0.2);
-    expect(windows.at(-1)[1]).toBeCloseTo(14);
+    expect(windows[1][1]).toBeCloseTo(10);
+    expect(windows[1][0]).toBeGreaterThanOrEqual(windows[0][1]);
   });
 
   it('never leaves the board blank at the start even if the opener gets 0 elements', () => {

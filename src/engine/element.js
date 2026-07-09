@@ -256,6 +256,13 @@ export class Element {
   // Fill-only paths (e.g. flat colored icons) get a THIN pen-trace stroke so the final
   // result matches the source art exactly instead of a thick, blobby outline.
   resolveStyle(p) {
+    if (p && p.stroke === 'none') {
+      return {
+        stroke: null,
+        w: 0,
+        fill: this.colorMode === 'mono' ? (p.fill ? toGray(p.fill) : null) : (p.fill || null),
+      };
+    }
     const hasStroke = !!(p && p.stroke);
     const vbMax = Math.max(this.vb[0] || 100, this.vb[1] || 100);
     const w = hasStroke ? (p.w || this.strokeWidth) : Math.max(0.5, vbMax * 0.016);
@@ -528,12 +535,54 @@ export function elementImage(src, naturalW, naturalH, name = t('defaultImage'), 
 
 export function elementShape(kind, opts = {}) {
   const shapes = {
-    rect: { paths: [{ d: 'M10 22 L90 22 L90 78 L10 78 Z', fill: '#3b82f6', stroke: '#1d4ed8', w: 2 }], name: t('rect') },
-    circle: { paths: [{ d: 'M50 8 a 42 42 0 1 0 0 84 a 42 42 0 1 0 0 -84 Z', fill: '#ef4444', stroke: '#b91c1c', w: 2 }], name: t('circle') },
-    triangle: { paths: [{ d: 'M50 10 L92 86 L8 86 Z', fill: '#22c55e', stroke: '#15803d', w: 2 }], name: t('triangle') },
-    star: { paths: [{ d: 'M50 6 L62 38 L96 38 L68 58 L78 92 L50 72 L22 92 L32 58 L4 38 L38 38 Z', fill: '#fde047', stroke: '#f59e0b', w: 2 }], name: t('star') },
-    line: { paths: [{ d: 'M8 50 L92 50', stroke: '#1f2933', w: 6 }], name: t('line') },
-    arrow: { paths: [{ d: 'M10 50 H82', stroke: '#1f2933', w: 6 }, { d: 'M62 30 L84 50 L62 70', stroke: '#1f2933', w: 6 }], name: t('arrow') },
+    rect: { 
+      paths: [
+        { d: 'M 8 20 C 35 19, 65 21, 92 20', stroke: '#1d4ed8', w: 3 },
+        { d: 'M 90 18 C 91 40, 89 65, 90 82', stroke: '#1d4ed8', w: 3 },
+        { d: 'M 92 80 C 65 81, 35 79, 8 80', stroke: '#1d4ed8', w: 3 },
+        { d: 'M 10 82 C 9 60, 11 35, 10 18', stroke: '#1d4ed8', w: 3 }
+      ], 
+      name: t('rect') 
+    },
+    circle: { 
+      paths: [
+        { d: 'M 50 12 C 73 12, 88 28, 88 50 C 88 72, 72 88, 50 88 C 28 88, 12 72, 12 50 C 12 28, 28 12, 48 12 C 50 12, 54 13, 56 16', fill: 'rgba(239, 68, 68, 0.15)', stroke: '#b91c1c', w: 3 }
+      ], 
+      name: t('circle') 
+    },
+    triangle: { 
+      paths: [
+        { d: 'M 48 10 C 60 25, 78 60, 92 85', stroke: '#15803d', w: 3 },
+        { d: 'M 94 83 C 70 84, 40 83, 6 83', stroke: '#15803d', w: 3 },
+        { d: 'M 8 85 C 18 60, 36 25, 52 8', stroke: '#15803d', w: 3 }
+      ], 
+      name: t('triangle') 
+    },
+    star: { 
+      paths: [
+        { d: 'M 50 6 C 52 14, 58 26, 62 38 C 72 38, 84 38, 96 38 C 88 44, 78 52, 68 58 C 72 68, 76 80, 78 92 C 70 86, 60 78, 50 72 C 40 78, 30 86, 22 92 C 24 80, 28 68, 32 58 C 22 52, 12 44, 4 38 C 16 38, 28 38, 38 38 C 42 26, 48 14, 50 6 Z', fill: 'rgba(253, 224, 71, 0.25)', stroke: '#f59e0b', w: 3 }
+      ], 
+      name: t('star') 
+    },
+    heart: {
+      paths: [
+        { d: 'M 50 25 C 50 22, 42 12, 28 12 C 16 12, 10 22, 10 34 C 10 52, 28 70, 50 88 C 72 70, 90 52, 90 34 C 90 22, 84 12, 72 12 C 58 12, 50 22, 50 25 Z', fill: 'rgba(236, 72, 153, 0.2)', stroke: '#db2777', w: 3 }
+      ],
+      name: t('heart') || 'Heart'
+    },
+    line: { 
+      paths: [
+        { d: 'M 8 50 C 35 48, 65 52, 92 50', stroke: '#1f2933', w: 5 }
+      ], 
+      name: t('line') 
+    },
+    arrow: { 
+      paths: [
+        { d: 'M 10 50 C 35 48, 60 52, 82 50', stroke: '#1f2933', w: 5 },
+        { d: 'M 62 30 C 68 36, 78 44, 84 50 C 78 56, 68 64, 62 70', stroke: '#1f2933', w: 5 }
+      ], 
+      name: t('arrow') 
+    },
   };
   const s = shapes[kind] || shapes.rect;
   return new Element({ type: 'shape', name: s.name, paths: JSON.parse(JSON.stringify(s.paths)), vb: [100, 100], ...opts });

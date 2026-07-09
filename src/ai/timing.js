@@ -15,7 +15,7 @@ export function narrationWindows(elements, narration, timeStart, timeEnd) {
   if (n <= 0) return [];
   const span = Math.max(0.5, timeEnd - timeStart);
   const sentences = String(narration || '')
-    .split(/(?<=[.!?؟।])\s+/)
+    .split(/(?<=[.!?؟।،,;؛])\s+|\s*\n+\s*/)
     .map(s => s.trim())
     .filter(Boolean);
   if (sentences.length === 0) {
@@ -25,28 +25,52 @@ export function narrationWindows(elements, narration, timeStart, timeEnd) {
   const lens = sentences.map(s => Math.max(1, s.replace(/\s+/g, '').length));
   const total = lens.reduce((a, b) => a + b, 0);
 
-  // Elements per sentence ∝ sentence length (largest remainder). A sentence can get 0 elements
-  // (when there are fewer drawings than sentences): its time simply becomes extra hold on the
-  // previous drawing — the finished drawing sits on the board while the narrator continues.
-  const quota = lens.map(L => n * L / total);
-  const counts = quota.map(q => Math.floor(q));
-  let left = n - counts.reduce((a, b) => a + b, 0);
-  quota
-    .map((q, i) => ({ i, r: q - Math.floor(q) }))
-    .sort((a, b) => b.r - a.r)
-    .forEach(({ i }) => { if (left > 0) { counts[i]++; left--; } });
-
-  // Sentence boundaries in absolute time, then equal sub-slots inside each sentence.
+  // Sentence boundaries in absolute time
   const bounds = [timeStart];
   let acc = 0;
-  for (let i = 0; i < lens.length; i++) { acc += lens[i]; bounds.push(timeStart + span * acc / total); }
-  const windows = [];
-  for (let i = 0; i < lens.length; i++) {
-    for (let j = 0; j < counts[i]; j++) {
-      const s0 = bounds[i], s1 = bounds[i + 1];
-      windows.push([s0 + (s1 - s0) * j / counts[i], s0 + (s1 - s0) * (j + 1) / counts[i]]);
+  for (let i = 0; i < lens.length; i++) { 
+    acc += lens[i]; 
+    bounds.push(timeStart + span * acc / total); 
+  }
+
+  // Group element indices by sentence index using linear index distribution
+  const m = sentences.length;
+  const sentenceToElements = Array.from({ length: m }, () => []);
+  for (let idx = 0; idx < n; idx++) {
+    let sIdx = 0;
+    if (n === m) {
+      sIdx = idx;
+    } else {
+      sIdx = Math.min(m - 1, Math.floor((idx / n) * m));
+    }
+    sentenceToElements[sIdx].push(idx);
+  }
+
+  // Build time windows based on grouping
+  const windows = new Array(n);
+  for (let sIdx = 0; sIdx < m; sIdx++) {
+    const elIndices = sentenceToElements[sIdx];
+    const sStart = bounds[sIdx];
+    const sEnd = bounds[sIdx + 1];
+    const numEl = elIndices.length;
+    
+    if (numEl > 0) {
+      const sSpan = sEnd - sStart;
+      elIndices.forEach((idx, j) => {
+        const wStart = sStart + (sSpan * j / numEl);
+        const wEnd = sStart + (sSpan * (j + 1) / numEl);
+        windows[idx] = [wStart, wEnd];
+      });
     }
   }
+
+  // Safety fallback for any unallocated slots
+  for (let idx = 0; idx < n; idx++) {
+    if (!windows[idx]) {
+      windows[idx] = [timeStart, timeEnd];
+    }
+  }
+
   // The board must never sit blank while the opener is spoken: the first element (usually the
   // title) always starts at the very beginning, even if sentence 1 was allotted 0 elements.
   windows[0][0] = timeStart;
