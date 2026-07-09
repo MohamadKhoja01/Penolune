@@ -4,14 +4,15 @@ import { Element } from '../engine/element.js';
 import { Player } from '../engine/player.js';
 import { AudioManager } from '../engine/audio.js';
 import { saveProject, loadProject, setCurrentId, pushBackup } from '../data/projectStore.js';
-import { toast } from './components.js';
+import { toast, studioChooser, confirmDialog } from './components.js';
 import { buildLibrary } from './library.js';
 import { buildTimeline } from './timeline.js';
 import { buildProperties } from './properties.js';
 import { buildTransport } from './transport.js';
 import { buildTopbar } from './topbar.js';
 import { mountCanvasInteractions } from './canvasView.js';
-import { t, applyDocLang } from './i18n.js';
+import { t, applyDocLang, setLang } from './i18n.js';
+import { ensureTextEngine } from '../engine/textPaths.js';
 
 const LS_KEY = 'scribestudio.project.v1';
 
@@ -86,7 +87,7 @@ export class App {
     this._bindKeys();
     this._preloadFonts();
     // load the real-handwriting engine (HarfBuzz + opentype + font) and redraw when ready
-    import('../engine/textPaths.js').then((m) => m.ensureTextEngine().then((ok) => { if (ok) this.player.draw(); }));
+    ensureTextEngine().then((ok) => { if (ok) this.player.draw(); });
     toast(t('welcome'), 'good');
 
     // Fresh session with no saved work: ask which studio to create the project in. The choice is
@@ -100,58 +101,52 @@ export class App {
   }
 
   chooseInitialStudio() {
-    import('./components.js').then(({ studioChooser }) => {
-      studioChooser((kind) => {
-        this.project.kind = kind;
-        this.player.draw();
-        this.refreshAll();
-        this.scheduleAutosave();
-      }, { canCancel: false });
-    });
+    studioChooser((kind) => {
+      this.project.kind = kind;
+      this.player.draw();
+      this.refreshAll();
+      this.scheduleAutosave();
+    }, { canCancel: false });
   }
 
   // Switching studio flips straight to the OTHER mode (no picker — there are only two). It still
   // starts a brand-new empty project, since the two studios can't be mixed, so we warn first.
   switchStudio() {
-    import('./components.js').then(({ confirmDialog }) => {
-      confirmDialog(t('switchStudioConfirm'), () => {
-        const kind = this.project.kind === 'animation' ? 'whiteboard' : 'animation';
-        this.project = new Project({ kind });
-        this.player.project = this.project;
-        this.player.setActiveScene(this.project.scenes[0].id);
-        this.selectedId = null;
-        this.canvas.width = this.project.width; this.canvas.height = this.project.height;
-        this._fitStage(); this.refreshAll(); this.player.draw();
-        this.scheduleAutosave();
-        this.initHistory(); // fresh project → fresh history
-      });
+    confirmDialog(t('switchStudioConfirm'), () => {
+      const kind = this.project.kind === 'animation' ? 'whiteboard' : 'animation';
+      this.project = new Project({ kind });
+      this.player.project = this.project;
+      this.player.setActiveScene(this.project.scenes[0].id);
+      this.selectedId = null;
+      this.canvas.width = this.project.width; this.canvas.height = this.project.height;
+      this._fitStage(); this.refreshAll(); this.player.draw();
+      this.scheduleAutosave();
+      this.initHistory(); // fresh project → fresh history
     });
   }
 
   // Switch UI language: persist + flip direction, then rebuild the whole chrome so every
   // panel re-renders with the new strings.
   setLanguage(lang) {
-    import('./i18n.js').then(({ setLang, t }) => {
-      setLang(lang);
+    setLang(lang);
 
-      // Auto-translate default project/scene names if they match standard defaults
-      const defaultProjNames = ['New project', 'مشروع جديد', 'Yeni proje'];
-      if (defaultProjNames.includes(this.project.name)) {
-        this.project.name = t('defaultProject');
+    // Auto-translate default project/scene names if they match standard defaults
+    const defaultProjNames = ['New project', 'مشروع جديد', 'Yeni proje'];
+    if (defaultProjNames.includes(this.project.name)) {
+      this.project.name = t('defaultProject');
+    }
+    this.project.scenes.forEach((s) => {
+      const match = s.name.match(/^(Scene|مشهد|Sahne)\s+(\d+)$/);
+      if (match) {
+        s.name = `${t('scene')} ${match[2]}`;
       }
-      this.project.scenes.forEach((s) => {
-        const match = s.name.match(/^(Scene|مشهد|Sahne)\s+(\d+)$/);
-        if (match) {
-          s.name = `${t('scene')} ${match[2]}`;
-        }
-      });
-
-      this._topbar && this._topbar();
-      this._library && this._library();
-      this.refreshAll();
-      this._fitStage();
-      this.player.draw();
     });
+
+    this._topbar && this._topbar();
+    this._library && this._library();
+    this.refreshAll();
+    this._fitStage();
+    this.player.draw();
   }
 
   loadProject(project) {

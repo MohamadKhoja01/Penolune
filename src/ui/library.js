@@ -1,6 +1,6 @@
 import { LIBRARY, CATEGORIES, CHARACTERS } from '../data/library.js';
 import { fetchIcon, iconUrl, BROWSE, browseIcons, searchCombined } from '../data/online.js';
-import { elementFromAsset, elementText } from '../engine/element.js';
+import { elementFromAsset, elementText, elementImage } from '../engine/element.js';
 import { parseSVG } from '../engine/svgImport.js';
 import { translateName } from '../data/names.js';
 import { h, icon, assetSvg, modal, toast } from './components.js';
@@ -381,9 +381,7 @@ function uploadFile(app) {
             ['pop', t('animPop')]
           ];
           showUploadOptionsModal(app, animOpts, (chosenAnim) => {
-            import('../engine/element.js').then(({ elementImage }) =>
-              app.addElement(elementImage(src, probe.naturalWidth || 300, probe.naturalHeight || 300, file.name.replace(/\.[^.]+$/, ''), { anim: chosenAnim }))
-            );
+            app.addElement(elementImage(src, probe.naturalWidth || 300, probe.naturalHeight || 300, file.name.replace(/\.[^.]+$/, ''), { anim: chosenAnim }));
           });
         };
         probe.onerror = () => toast(t('imageLoadFailed'), 'danger');
