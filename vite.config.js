@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
 import { edgeTTSNode, sanitizeVoice, sanitizeRate } from './server/edgeTTSNode.mjs';
 
+const MAX_TTS_CHARS = 5000;      // one scene's narration is a few hundred chars; cap well above
+const MAX_BODY_BYTES = 64 * 1024; // reject oversized payloads before they buffer unbounded
+
 // Dev-server endpoint that speaks text with Microsoft Edge's free neural voices, SERVER-SIDE.
 // The browser can't set the headers the service needs on a WebSocket, so it must go through Node
 // here. Logs to the terminal so you can see exactly whether the good voice worked or fell back.
@@ -10,15 +13,17 @@ function edgeTtsPlugin() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         if (!req.url || !req.url.startsWith('/api/tts')) return next();
-        let body = '';
-        req.on('data', (c) => { body += c; });
+        let body = '', tooLarge = false;
+        req.on('data', (c) => { body += c; if (body.length > MAX_BODY_BYTES) { tooLarge = true; req.destroy(); } });
         req.on('end', async () => {
+          if (tooLarge) { res.statusCode = 413; return res.end('payload too large'); }
           let text = '', lang = 'en', voice = null, rate = null;
           try {
             const j = JSON.parse(body || '{}');
             text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate);
           } catch {}
           if (!text) { res.statusCode = 400; return res.end('missing text'); }
+          if (text.length > MAX_TTS_CHARS) { res.statusCode = 413; return res.end('text too long'); }
           const t0 = Date.now();
           try {
             const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }) });

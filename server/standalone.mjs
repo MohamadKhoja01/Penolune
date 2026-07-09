@@ -19,6 +19,11 @@ import { edgeTTSNode, sanitizeVoice, sanitizeRate } from './edgeTTSNode.mjs';
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
 const PORT = Number(process.env.PORT) || 3939;
+// A single scene's narration is a few hundred characters; cap well above that so legitimate use is
+// never blocked, but a giant payload (accidental or abusive) is rejected before it reaches the
+// synth. The request body is also capped while reading so a huge upload can't buffer unbounded.
+const MAX_TTS_CHARS = 5000;
+const MAX_BODY_BYTES = 64 * 1024;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -29,21 +34,28 @@ const MIME = {
 };
 
 function readBody(req) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let b = '';
-    req.on('data', (c) => { b += c; });
+    req.on('data', (c) => {
+      b += c;
+      if (b.length > MAX_BODY_BYTES) { req.destroy(); reject(new Error('body too large')); }
+    });
     req.on('end', () => resolve(b));
+    req.on('error', reject);
   });
 }
 
 async function handleTTS(req, res) {
-  const body = await readBody(req);
+  let body;
+  try { body = await readBody(req); }
+  catch { res.writeHead(413, { 'Access-Control-Allow-Origin': '*' }); return res.end('payload too large'); }
   let text = '', lang = 'en', voice = null, rate = null;
   try {
     const j = JSON.parse(body || '{}');
     text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate);
   } catch {}
   if (!text) { res.writeHead(400); return res.end('missing text'); }
+  if (text.length > MAX_TTS_CHARS) { res.writeHead(413, { 'Access-Control-Allow-Origin': '*' }); return res.end('text too long'); }
   const t0 = Date.now();
   try {
     const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }) });
