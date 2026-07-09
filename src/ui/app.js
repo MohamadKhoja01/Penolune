@@ -166,7 +166,8 @@ export class App {
     
     this.player.renderer.setHandConfig(project.hand);
     this.player.renderer.handScale = project.handScale ?? 0.62;
-    
+    this._watchHand(); // redraw once the hand image finishes loading (parity with openProjectId)
+
     if (project.scenes && project.scenes.length) {
       this.player.setActiveScene(project.scenes[0].id);
     }

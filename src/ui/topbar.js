@@ -117,16 +117,10 @@ function importProject(app) {
     const r = new FileReader();
     r.onload = () => {
       try {
-        app.project = Project.fromJSON(r.result);
-        app.player.project = app.project;
-        app.player.setActiveScene(app.project.scenes[0].id);
-        app.player.renderer.setHandConfig(app.project.hand);
-        app.player.renderer.handScale = app.project.handScale ?? 0.62;
-        app._watchHand();
-        if (app.project.audio?.src) app.audio.load(app.project.audio.src, app.project.audio.volume ?? 1);
-        app.selectedId = null;
-        app.canvas.width = app.project.width; app.canvas.height = app.project.height;
-        app._fitStage(); app.refreshAll(); app.player.draw();
+        // Route through the single load path so the imported project gets a FRESH undo history
+        // (otherwise Ctrl+Z would jump back to the previous project), a legacy-silent-audio
+        // notice, and an autosave into the gallery — none of which the old inline load did.
+        app.loadProject(Project.fromJSON(r.result));
         toast(t('projectImported'), 'good');
       } catch (e) { toast(t('invalidFile'), 'danger'); }
     };
