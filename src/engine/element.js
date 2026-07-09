@@ -290,6 +290,17 @@ export class Element {
 
   invalidate() { this._dirty = true; this._bbox = null; }
 
+  // Release the hidden <path> nodes this element parked in the measurement SVG (see paths.js).
+  // Call when an element is removed from a scene for good, so a long editing session that adds and
+  // deletes many elements doesn't leak a growing pile of off-screen DOM nodes.
+  dispose() {
+    disposeMeasure(this._measure);
+    this._measure = null;
+    if (this._hw && this._hw.measure) disposeMeasure(this._hw.measure);
+    this._hw = null;
+    this._dirty = true;
+  }
+
   // Latest scene-second any motion leg ends (absolute). 0 if no motion.
   motionMaxEnd() {
     if (!this.motion?.on) return 0;

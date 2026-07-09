@@ -363,6 +363,7 @@ export class App {
     } else toast(t('cantDeleteScene'), 'danger');
   }
   clearAllScenes() {
+    this.project.scenes.forEach((s) => s.dispose?.()); // release the discarded scenes' measure DOM
     this.project.scenes = [new Scene({ name: `${t('scene')} 1` })];
     this.player.setActiveScene(this.project.scenes[0].id);
     this.selectedId = null;

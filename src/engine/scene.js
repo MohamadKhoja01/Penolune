@@ -26,7 +26,12 @@ export class Scene {
 
   remove(id) {
     const i = this.elements.findIndex((e) => e.id === id);
-    if (i >= 0) this.elements.splice(i, 1);
+    if (i >= 0) { this.elements[i].dispose?.(); this.elements.splice(i, 1); }
+  }
+
+  // Release every element's measurement DOM (used when the whole scene is discarded).
+  dispose() {
+    for (const el of this.elements) el.dispose?.();
   }
 
   move(id, dir) {

@@ -36,7 +36,7 @@ export class Project {
   removeScene(id) {
     if (this.scenes.length <= 1) return false;
     const i = this.scenes.findIndex((s) => s.id === id);
-    if (i >= 0) this.scenes.splice(i, 1);
+    if (i >= 0) { this.scenes[i].dispose?.(); this.scenes.splice(i, 1); }
     return true;
   }
 
