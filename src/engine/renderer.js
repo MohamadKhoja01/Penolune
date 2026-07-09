@@ -588,43 +588,68 @@ export class Renderer {
     }
   }
 
+  // Geometry of the colouring wipe for a sub at fill-progress (0..1). The leading edge is
+  // TILTED (like a marker held at an angle) instead of a perfectly straight scan line — the
+  // single change that makes the colour look hand-applied rather than machine-swept. Shared by
+  // _wipeFill (the clip polygon) and _fillEdge (the hand-tip point) so they can never diverge.
+  _wipeGeom(sub, progress) {
+    const bb = sub.bbox;
+    const w = bb.maxx - bb.minx, hgt = bb.maxy - bb.miny;
+    const horizontal = w >= hgt;
+    const tilt = Math.min(w, hgt) * 0.28;           // slant of the colouring edge
+    const main = horizontal ? w : hgt;
+    const total = main + 2 + tilt;                  // must overshoot so the slanted edge clears
+    const adv = total * progress;                   // leading corner's advancement
+    const fromMin = horizontal
+      ? (sub.start.x - bb.minx) <= (bb.maxx - sub.start.x)
+      : (sub.start.y - bb.miny) <= (bb.maxy - sub.start.y);
+    return { bb, w, hgt, horizontal, tilt, adv, fromMin };
+  }
+
   // The local-space point of the wipe's leading edge for a sub at fill-progress (0..1) — so
   // the hand can sit exactly on the colour front during the colouring stage. Mirrors _wipeFill.
   _fillEdge(sub, progress) {
-    const bb = sub.bbox;
-    const w = bb.maxx - bb.minx, hgt = bb.maxy - bb.miny;
+    const { bb, w, hgt, horizontal, tilt, adv, fromMin } = this._wipeGeom(sub, progress);
     const cx = (bb.minx + bb.maxx) / 2, cy = (bb.miny + bb.maxy) / 2;
     if (Math.max(w, hgt) < 0.5) return { x: cx, y: cy };
-    if (w >= hgt) {
-      const fromMin = (sub.start.x - bb.minx) <= (bb.maxx - sub.start.x);
-      const edge = fromMin ? bb.minx - 1 + (w + 2) * progress : bb.maxx + 1 - (w + 2) * progress;
-      return { x: edge, y: cy };
+    if (horizontal) {
+      const mid = clamp(fromMin ? bb.minx - 1 + adv - tilt / 2 : bb.maxx + 1 - adv + tilt / 2, bb.minx, bb.maxx);
+      return { x: mid, y: cy };
     }
-    const fromMin = (sub.start.y - bb.miny) <= (bb.maxy - sub.start.y);
-    const edge = fromMin ? bb.miny - 1 + (hgt + 2) * progress : bb.maxy + 1 - (hgt + 2) * progress;
-    return { x: cx, y: edge };
+    const mid = clamp(fromMin ? bb.miny - 1 + adv - tilt / 2 : bb.maxy + 1 - adv + tilt / 2, bb.miny, bb.maxy);
+    return { x: cx, y: mid };
   }
 
   // Reveal a path's fill as a wipe that grows with the pen (proportional to how much of
   // the outline has been traced), sweeping along the path's longest axis from the side the
-  // trace starts on. The clip guarantees the colour never extends past the pen's progress.
+  // trace starts on, with a tilted marker-like leading edge (see _wipeGeom). The clip
+  // guarantees the colour never extends past the pen's progress.
   _wipeFill(ctx, sub, progress) {
-    const bb = sub.bbox;
-    const w = bb.maxx - bb.minx, hgt = bb.maxy - bb.miny;
+    const { bb, w, hgt, horizontal, tilt, adv, fromMin } = this._wipeGeom(sub, progress);
     if (Math.max(w, hgt) < 0.5) { if (progress > 0.5) ctx.fill(sub.path2d); return; } // degenerate
     ctx.save();
     ctx.beginPath();
-    if (w >= hgt) {
-      const fromMin = (sub.start.x - bb.minx) <= (bb.maxx - sub.start.x);
-      const span = (w + 2) * progress;
-      const x0 = fromMin ? bb.minx - 1 : bb.maxx + 1 - span;
-      ctx.rect(x0, bb.miny - 2, span, hgt + 4);
+    if (horizontal) {
+      const top = bb.miny - 2, bot = bb.maxy + 2;
+      if (fromMin) {
+        const x0 = bb.minx - 1;
+        // leading corner runs ahead at the top, trailing corner lags by `tilt` at the bottom
+        ctx.moveTo(x0, top); ctx.lineTo(x0 + adv, top); ctx.lineTo(x0 + adv - tilt, bot); ctx.lineTo(x0, bot);
+      } else {
+        const x1 = bb.maxx + 1;
+        ctx.moveTo(x1, top); ctx.lineTo(x1 - adv, top); ctx.lineTo(x1 - adv + tilt, bot); ctx.lineTo(x1, bot);
+      }
     } else {
-      const fromMin = (sub.start.y - bb.miny) <= (bb.maxy - sub.start.y);
-      const span = (hgt + 2) * progress;
-      const y0 = fromMin ? bb.miny - 1 : bb.maxy + 1 - span;
-      ctx.rect(bb.minx - 2, y0, w + 4, span);
+      const left = bb.minx - 2, right = bb.maxx + 2;
+      if (fromMin) {
+        const y0 = bb.miny - 1;
+        ctx.moveTo(left, y0); ctx.lineTo(left, y0 + adv); ctx.lineTo(right, y0 + adv - tilt); ctx.lineTo(right, y0);
+      } else {
+        const y1 = bb.maxy + 1;
+        ctx.moveTo(left, y1); ctx.lineTo(left, y1 - adv); ctx.lineTo(right, y1 - adv + tilt); ctx.lineTo(right, y1);
+      }
     }
+    ctx.closePath();
     ctx.clip();
     ctx.fill(sub.path2d);
     ctx.restore();
