@@ -5,6 +5,7 @@ export function mountCanvasInteractions(app) {
   const stage = document.getElementById('stage');
   const overlay = document.getElementById('overlay');
   const canvasEl = document.getElementById('canvas');
+  let snapGuides = []; // alignment guide lines drawn while dragging (project-space X/Y positions)
 
   // Live display scale measured from the canvas's ACTUAL rendered size. Using the cached
   // app.displayScale can go stale if the layout shifts without a window-resize event
@@ -68,19 +69,42 @@ export function mountCanvasInteractions(app) {
     }
   });
 
+  // Snap the dragged element's center to the board center and to the centers of other elements,
+  // within a small screen-space threshold, returning the snapped position + the guide lines to
+  // draw. Holding Alt disables snapping (handled by the caller). Alignment snapping is what makes
+  // it easy to center a drawing or line two up without nudging pixel by pixel.
+  function computeSnap(el, nx, ny) {
+    const thresh = 7 / (liveScale() || 1); // ~7 screen px, converted to project units
+    const xs = [app.project.width / 2];
+    const ys = [app.project.height / 2];
+    for (const o of app.scene.elements) { if (o.id !== el.id) { xs.push(o.x); ys.push(o.y); } }
+    let bestX = null, bestY = null;
+    for (const v of xs) { const d = Math.abs(nx - v); if (d <= thresh && (!bestX || d < bestX.d)) bestX = { v, d }; }
+    for (const v of ys) { const d = Math.abs(ny - v); if (d <= thresh && (!bestY || d < bestY.d)) bestY = { v, d }; }
+    const guides = [];
+    if (bestX) guides.push({ axis: 'v', v: bestX.v });
+    if (bestY) guides.push({ axis: 'h', v: bestY.v });
+    return { x: bestX ? bestX.v : nx, y: bestY ? bestY.v : ny, guides };
+  }
+
   function startMove(e, el) {
     const start = toCanvas(e.clientX, e.clientY);
     const ox = el.x, oy = el.y;
     const move = (ev) => {
       const p = toCanvas(ev.clientX, ev.clientY);
-      el.x = ox + (p.x - start.x);
-      el.y = oy + (p.y - start.y);
+      let nx = ox + (p.x - start.x);
+      let ny = oy + (p.y - start.y);
+      if (ev.altKey) { snapGuides = []; }
+      else { const s = computeSnap(el, nx, ny); nx = s.x; ny = s.y; snapGuides = s.guides; }
+      el.x = nx; el.y = ny;
       app.player.draw();
       renderOverlay();
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      snapGuides = [];
+      renderOverlay();
       app.refreshProperties();
       app.scheduleAutosave();
     };
@@ -128,8 +152,23 @@ export function mountCanvasInteractions(app) {
     window.addEventListener('pointerup', up);
   }
 
+  // Pink alignment guides shown while dragging (board/element center snapping). Screen X = project
+  // X × displayScale (the camera is never zoomed while editing, so no camera term is needed).
+  function drawSnapGuides() {
+    if (!snapGuides.length) return;
+    const s = liveScale();
+    for (const g of snapGuides) {
+      const line = document.createElement('div');
+      line.style.cssText = g.axis === 'v'
+        ? `position:absolute;top:0;bottom:0;left:${g.v * s}px;width:1px;background:#ff3d90;pointer-events:none;z-index:5;`
+        : `position:absolute;left:0;right:0;top:${g.v * s}px;height:1px;background:#ff3d90;pointer-events:none;z-index:5;`;
+      overlay.appendChild(line);
+    }
+  }
+
   function renderOverlay() {
     overlay.innerHTML = '';
+    drawSnapGuides();
     const el = app.selected;
     if (!el) return;
     const b = el.bounds();
