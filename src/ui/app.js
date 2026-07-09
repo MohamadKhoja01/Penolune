@@ -423,8 +423,25 @@ export class App {
     this._hist = { stack: [this._snapshot()], index: 0, limit: 50, timer: null };
     this._refreshHistoryUI();
   }
+  // Snapshot the project for the undo stack WITHOUT the heavy audio data-URLs. Narration/music are
+  // multi-megabyte data-URLs that never change during ordinary edits, so carrying them across a
+  // 50-deep history multiplied memory into the hundreds of MB (and made each undo slow). We strip
+  // each audio.src into a side-map (keyed so restore can reattach the exact object present at that
+  // step) and leave a tiny marker — `__audio:<key>:<len>` — in the stringified snapshot. The len
+  // discriminator keeps add/remove/replace-audio distinguishable so those actions stay undoable.
   _snapshot() {
-    return { p: JSON.stringify(this.project.toJSON()), sel: this.selectedId, scene: this.player.activeSceneId };
+    const data = this.project.toJSON();
+    const audio = {};
+    const strip = (obj, key) => {
+      if (obj && obj.src) { audio[key] = obj; return { ...obj, src: `__audio:${key}:${String(obj.src).length}` }; }
+      return obj;
+    };
+    const light = {
+      ...data,
+      audio: strip(data.audio, '__project'),
+      scenes: data.scenes.map((s) => ({ ...s, audio: strip(s.audio, s.id) })),
+    };
+    return { p: JSON.stringify(light), audio, sel: this.selectedId, scene: this.player.activeSceneId };
   }
   _recordHistory() {
     if (!this._hist) return;
@@ -460,8 +477,19 @@ export class App {
     this._restoreSnapshot(h.stack[h.index]);
   }
   _restoreSnapshot(snap) {
-    this.project = Project.fromJSON(snap.p);
+    // Reattach the audio objects stripped out in _snapshot before rebuilding the project, so the
+    // restored scenes carry their real narration/music srcs (not the tiny markers).
+    const data = JSON.parse(snap.p);
+    const audio = snap.audio || {};
+    const unstrip = (obj, key) => (obj && audio[key]) ? audio[key] : (obj && String(obj.src).startsWith('__audio:') ? { ...obj, src: null } : obj);
+    data.audio = unstrip(data.audio, '__project');
+    data.scenes.forEach((s) => { s.audio = unstrip(s.audio, s.id); });
+
+    this.project = Project.fromJSON(data);
     this.player.project = this.project;
+    // Keep the background-music track in sync with the restored state (e.g. undoing "add music").
+    if (this.project.audio?.src) this.audio.load(this.project.audio.src, this.project.audio.volume ?? 1);
+    else this.audio.unload();
     const scene = this.project.scenes.find((s) => s.id === snap.scene) || this.project.scenes[0];
     this.player.setActiveScene(scene.id);
     this.player.renderer.setHandConfig(this.project.hand);
