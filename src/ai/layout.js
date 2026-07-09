@@ -80,15 +80,46 @@ export function applySceneLayout(scene, dir = 'ltr', W = 1920, H = 1080) {
   const contentW = contentRight - contentLeft;
   const contentH = contentBottom - contentTop;
 
-  const K = remaining.length;
-
-  // Body text is ONE line, and clearly smaller than the title (≤ 80% of the title font).
+  // The title font caps body-text size (body ≤ 80% of the title). Passed into the grid layout.
   const titleFont = (titleEl && titleEl.type === 'text') ? titleEl.fontSize : Infinity;
-  const bodyFont = Math.min(K <= 3 ? 66 : 54, Math.round(titleFont * 0.8));
 
-  // EVEN GRID placement: every element sits at the center of an equal grid cell, so each
-  // shape is an equal distance from the shapes around it (uniform spacing). Each row is
-  // width-centered, and elements keep their narration order so they reveal in reading order.
+  // Dispatch on the scene's chosen visual template (set by the AI Director / the script editor).
+  // Each template ARRANGES the elements; the strict overlap pass afterwards is the shared safety
+  // net that guarantees ≥55px spacing regardless of which template ran. `central` deliberately
+  // wants a large focal icon surrounded by smaller satellites, so it SKIPS the size-equalizing
+  // pass that the other templates use for a clean, uniform look.
+  const rtl = dir === 'rtl';
+  const layout = scene.layout || 'split';
+  let equalizeIcons = true;
+  if (layout === 'comparison') {
+    layoutComparison(remaining, rtl, contentLeft, contentTop, contentW, contentH, W);
+  } else if (layout === 'steps') {
+    layoutSteps(remaining, rtl, contentLeft, contentTop, contentW, contentH);
+  } else if (layout === 'central') {
+    layoutCentral(remaining, contentLeft, contentTop, contentW, contentH, W, H);
+    equalizeIcons = false;
+  } else {
+    // 'split' / default → an even grid that spaces every element uniformly (robust for the common
+    // icon-heavy scenes, where a strict two-zone split would leave half the board empty).
+    layoutGrid(remaining, contentLeft, contentTop, contentW, contentH, titleFont);
+  }
+
+  // STRICT final pass: resolve ALL remaining overlaps using axis-aware pushing and auto-shrinking.
+  // This guarantees elements (e.g. adjacent icons/texts) are spaced apart by at least 55px.
+  strictResolveOverlaps(remaining, contentLeft, contentTop, contentW, contentH);
+
+  // Make all drawings the same size (and capped for cross-scene consistency). Shrink-only, so it
+  // can never create a new overlap — the strict pass already guaranteed spacing at the larger
+  // sizes. Skipped for `central`, whose focal icon must stay larger than its satellites.
+  if (equalizeIcons) normalizeIconSizes(remaining);
+}
+
+// EVEN GRID: every element sits at the center of an equal grid cell, so each shape is an equal
+// distance from the shapes around it (uniform spacing). Each row is width-centered, and elements
+// keep their narration order so they reveal in reading order. This is the `split`/default template.
+function layoutGrid(remaining, contentLeft, contentTop, contentW, contentH, titleFont) {
+  const K = remaining.length;
+  const bodyFont = Math.min(K <= 3 ? 66 : 54, Math.round(titleFont * 0.8));
   const { cols, rows } = chooseGrid(K, contentW / Math.max(1, contentH));
   const cellH = contentH / rows;
 
@@ -121,15 +152,6 @@ export function applySceneLayout(scene, dir = 'ltr', W = 1920, H = 1080) {
       if (estW > maxW) el.fontSize = Math.max(24, Math.round(el.fontSize * (maxW / estW)));
     }
   });
-
-  // STRICT final pass: resolve ALL remaining overlaps using axis-aware pushing and auto-shrinking.
-  // This guarantees elements (e.g. adjacent icons/texts) are spaced apart by at least 55px.
-  strictResolveOverlaps(remaining, contentLeft, contentTop, contentW, contentH);
-
-  // FINAL: make all drawings the same size (and capped for cross-scene consistency). This
-  // only ever SHRINKS icons toward the smallest one, so it can never create a new overlap —
-  // the strict pass already guaranteed spacing at the larger sizes.
-  normalizeIconSizes(remaining);
 }
 
 // ─────────────────────────────────────────────────────────────
