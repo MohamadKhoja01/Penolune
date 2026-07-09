@@ -179,6 +179,12 @@ export class Element {
       count: Math.max(0.5, sp.count ?? 2),
       start: spStart,
       end: Math.max(spStart + 0.1, sp.end ?? (spStart + 2)),
+      // 'static' = a single held mirror flip; 'oscillate' = an animated card-flip (default).
+      style: sp.style === 'static' ? 'static' : 'oscillate',
+      // Keep the element mirrored after the flip window ends (used by spinAt). Without carrying
+      // these two through the constructor, every save/reload AND every undo/redo (which go through
+      // Project.fromJSON → new Element) silently reset them.
+      keep: !!sp.keep,
     };
 
     // Motion-graphics keyframe tracks: one keyframe list per animatable transform property
