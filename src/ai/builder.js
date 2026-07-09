@@ -543,7 +543,8 @@ export async function buildProject(scriptJson, onProgress) {
         sceneData.audio = {
           name: t('narrationAudioName', { n: sIndex + 1 }),
           src: ttsUrl,
-          volume: 1.0
+          volume: 1.0,
+          duration: voiceDuration, // measured length — used for subtitle (SRT) timing
         };
       } else {
         // No neural voice this run → silent scene (never robotic). Keep timing from the text.

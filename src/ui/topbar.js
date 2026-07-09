@@ -25,6 +25,7 @@ export function buildTopbar(app) {
         { icon: 'video', label: t('exportMp4'), onClick: () => exportVideo(app, 'mp4') },
         { icon: 'download', label: t('exportJSON'), onClick: () => exportJSON(app) },
         { icon: 'image', label: t('savePng'), onClick: () => exportPNG(app) },
+        { icon: 'type', label: t('exportSrt'), onClick: () => exportSRT(app) },
       ]),
       h('button', { 
         class: 'btn', 
@@ -106,6 +107,14 @@ function exportJSON(app) {
   const blob = new Blob([JSON.stringify(app.project.toJSON(), null, 2)], { type: 'application/json' });
   download(`${app.project.name || 'penolune'}.json`, blob);
   toast(t('jsonExported'));
+}
+
+async function exportSRT(app) {
+  const { buildSRT } = await import('../engine/srt.js');
+  const srt = buildSRT(app.project);
+  if (!srt.trim()) { toast(t('noNarrationForSrt'), 'warn'); return; }
+  download(`${app.project.name || 'penolune'}.srt`, new Blob([srt], { type: 'text/plain;charset=utf-8' }));
+  toast(t('srtExported'), 'good');
 }
 
 function importProject(app) {
