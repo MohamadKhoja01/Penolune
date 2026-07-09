@@ -2,12 +2,15 @@
 import { Project } from '../engine/project.js';
 import { Scene } from '../engine/scene.js';
 import { Element, elementShape, elementText } from '../engine/element.js';
-import { fetchIcon, searchCombined, canonName } from '../data/online.js';
+import { fetchIcon, searchCombined, canonName, iconUrl } from '../data/online.js';
 import { LIBRARY } from '../data/library.js';
 import { applySceneLayout } from './layout.js';
 import { edgeTTS } from './edgeTTS.js';
 import { t } from '../ui/i18n.js';
 import { translateArabicIcon } from '../data/arDict.js';
+import { narrationWindows, naturalDrawTime } from './timing.js';
+import { resolveVoice } from './voices.js';
+import { completeJSON, VISION_PROVIDERS } from './providers.js';
 
 // Convert a Blob to a base64 Data URL
 function blobToDataUrl(blob) {
@@ -19,10 +22,16 @@ function blobToDataUrl(blob) {
   });
 }
 
-// Generate high quality TTS Audio (returns Data URL or falls back to speech:)
-async function generateVoiceoverAudio(text, lang) {
+// Generate high quality TTS Audio (returns Data URL or falls back to speech:).
+// `voice` = { locale, name } — the narrator chosen for the WHOLE video (user pick or random).
+// Pace: Arabic narration reads noticeably more naturally a touch slower (the older regional
+// voices rush and it amplifies their robotic feel), so it defaults to -6%; any language can be
+// overridden via localStorage.tts_rate (e.g. '-10%' / '+5%'). Timing stays perfectly in sync
+// because the drawing schedule is built from the MEASURED audio duration downstream.
+async function generateVoiceoverAudio(text, lang, voice = null) {
   const provider = localStorage.getItem('ai_provider') || 'gemini';
   const apiKey = localStorage.getItem('ai_apikey') || '';
+  const rate = localStorage.getItem('tts_rate') || (lang === 'ar' ? '-6%' : '+0%');
 
   // 0) Microsoft Edge neural TTS — free, no key, natural voices, returns a real MP3.
   if (localStorage.getItem('tts_disable_edge') !== '1') {
@@ -36,7 +45,7 @@ async function generateVoiceoverAudio(text, lang) {
       const resp = await fetch(ttsEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, lang }),
+        body: JSON.stringify({ text, lang, voice, rate }),
       });
       if (resp.ok) {
         const blob = await resp.blob();
@@ -46,7 +55,7 @@ async function generateVoiceoverAudio(text, lang) {
 
     // 0b) Fallback: try Edge directly from the browser (works only where the WS isn't blocked).
     try {
-      const url = await edgeTTS(text, lang);
+      const url = await edgeTTS(text, lang, { rate, ...(voice && { voice }) });
       if (url) return url;
     } catch (e) {
       console.warn('Edge TTS unavailable, trying next provider:', e);
@@ -246,42 +255,128 @@ const ICON_ALIASES = {
   automate: 'robot', scale: 'chart', boost: 'rocket', accelerate: 'rocket', achieve: 'trophy',
 };
 
-// Split the narration into sentences and assign each ELEMENT the sentence(s) it illustrates,
-// returning { sentOf, weights }. The AI writes the CONTENT elements (icons / bullets / text) in
-// the same order as the narration — one drawing per spoken sentence — so content element j is
-// mapped to sentence j in reading order (when there are more content elements than sentences
-// several share a sentence and split its time; when fewer, some sentences fold together). The
-// TITLE is not a narration sentence, so it simply rides the start of the first sentence. Each
-// element's weight = the spoken length (character count) of its sentence ÷ how many elements
-// share that sentence, so a longer sentence earns a proportionally longer on-screen slot.
-function narrationPlan(elements, narration) {
-  const elCount = elements.length;
-  if (elCount <= 0) return { sentOf: [], weights: [] };
-  const sentences = String(narration || '')
-    .split(/(?<=[.!?؟।])\s+/)
-    .map(s => s.trim())
-    .filter(Boolean);
-  if (sentences.length === 0) {
-    return { sentOf: elements.map(() => 0), weights: elements.map(() => 1) }; // no text → even
+// Sets kept OUT of AI scenes (browsable in the library, but their names are brand/product names
+// that collide with real words — "logos:lighthouse" is the Google audit tool, not a lighthouse).
+const AI_COLOR_EXCLUDE = /^(logos|devicon|skill-icons|vscode-icons|material-icon-theme|catppuccin|gcp|cryptocurrency-color|selfhst|token-branded):/;
+const AI_LINE_EXCLUDE = /^(arcticons|simple-icons|cbi|token|streamline-logos|fa6-brands|fa7-brands|brandico|entypo-social):/;
+
+// ── AI drawing choice ────────────────────────────────────────────────────────────────────────
+// Instead of trusting keyword scoring alone, we show the SAME model that wrote the script the
+// REAL candidate drawings available for each icon element (by id — the name after ":" describes
+// the artwork) and let it pick the one that best illustrates that element's idea in the
+// narration. Keyword scoring remains the ranked fallback whenever the model is unavailable,
+// times out, or answers with something not on the candidate list.
+
+// Gather a shortlist of fetchable candidate drawings for one icon element: colour + line results
+// for the AI's keyword and for the label, brand sets excluded, already-used drawings excluded,
+// ordered by literal name match so the strongest matches lead the list the model reads.
+async function gatherIconCandidates(iconQuery, labelQuery, isIconUsed) {
+  const norm = (q) => {
+    q = String(q || '').toLowerCase().trim();
+    return (!q.startsWith('fluent-emoji-flat:') && ICON_ALIASES[q]) || q;
+  };
+  const queries = [...new Set([norm(iconQuery), norm(labelQuery)].filter(Boolean))];
+  const out = new Map();
+  for (const q of queries) {
+    if (q.length < 2) continue;
+    const emojiQ = COLOR_OBJECTS[q] || q;
+    const [colorIds, lineIds] = await Promise.all([
+      searchCombined(emojiQ, 'color', 20).catch(() => []),
+      searchCombined(q, 'line', 20).catch(() => []),
+    ]);
+    for (const id of colorIds) {
+      if (!AI_COLOR_EXCLUDE.test(id) && !isIconUsed(id) && !out.has(id)) {
+        out.set(id, { id, kind: 'color', score: iconNameScore(id, emojiQ) });
+      }
+    }
+    for (const id of lineIds) {
+      if (!AI_LINE_EXCLUDE.test(id) && !isIconUsed(id) && !out.has(id)) {
+        out.set(id, { id, kind: 'line', score: iconNameScore(id, q) });
+      }
+    }
   }
-  const lens = sentences.map(s => Math.max(1, s.replace(/\s+/g, '').length));
-  const isTitle = elements.map(el => el.kind === 'title');
-  const contentIdx = elements.map((el, i) => i).filter(i => !isTitle[i]);
-  const nContent = contentIdx.length || 1;
+  return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 14);
+}
 
-  const sentOf = new Array(elCount).fill(0);
-  const shareCount = new Array(sentences.length).fill(0);
-  // Content elements map 1:1 to sentences, in order.
-  contentIdx.forEach((elemIdx, j) => {
-    const si = Math.min(sentences.length - 1, Math.floor(j * sentences.length / nContent));
-    sentOf[elemIdx] = si;
-    shareCount[si]++;
+// Render one candidate drawing to a small PNG data URL so a vision model can actually SEE the
+// artwork it is choosing between (names lie: "clock-hour-4" and "alarm clock" read alike but
+// look completely different). White background = how it will sit on the whiteboard. Returns
+// null on any failure — the candidate then competes by name only.
+async function iconThumb(id, kind) {
+  try {
+    const svg = await (await fetch(iconUrl(id, kind, kind === 'line' ? '#1f2933' : null))).text();
+    const blobUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = blobUrl; });
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 64, 64);
+      const s = Math.min(64 / (img.width || 64), 64 / (img.height || 64));
+      const w = (img.width || 64) * s, h = (img.height || 64) * s;
+      g.drawImage(img, (64 - w) / 2, (64 - h) / 2, w, h);
+      return c.toDataURL('image/png');
+    } finally { URL.revokeObjectURL(blobUrl); }
+  } catch { return null; }
+}
+
+// One small LLM call per scene: narration + each element's concept/label/candidates in, a map
+// { "<element index>": "<chosen icon id>" } out. On vision-capable providers (Gemini, OpenAI,
+// Claude) every candidate is attached as an actual IMAGE, so the model judges the artwork with
+// its eyes, not by guessing from the file name. Any failure returns {} — the builder silently
+// falls back to keyword scoring, so this can never break a build.
+async function aiPickIcons(sceneNarration, iconRequests) {
+  if (!iconRequests.length) return {};
+  const provider = localStorage.getItem('ai_provider') || 'gemini';
+  const apiKey = localStorage.getItem('ai_apikey') || '';
+  if (!apiKey && provider !== 'custom') return {};
+
+  // Vision: cap candidates per element and rasterize them in parallel. A candidate whose
+  // thumbnail fails to render is still listed by name.
+  const vision = VISION_PROVIDERS.has(provider);
+  const reqs = vision
+    ? iconRequests.map((r) => ({ ...r, candidates: r.candidates.slice(0, 6) }))
+    : iconRequests;
+  let images = [];
+  if (vision) {
+    const jobs = reqs.flatMap((r) => r.candidates.map(async (c) => {
+      const png = await iconThumb(c.id, c.kind);
+      return png ? { label: `Element ${r.eIndex} — candidate "${c.id}":`, dataUrl: png } : null;
+    }));
+    images = (await Promise.all(jobs)).filter(Boolean);
+  }
+
+  const system =
+    'You are the visual director of a whiteboard explainer video. For each element you receive its concept keyword, '
+    + 'its on-board label, and a list of AVAILABLE drawings (icon ids' + (images.length ? ', each also attached as an image so you can SEE the artwork' : ' — the part after ":" names the artwork') + '). '
+    + 'Pick the ONE candidate whose drawing best illustrates that element\'s idea as spoken in the narration. '
+    + 'Judge the ARTWORK itself: clear, instantly recognizable, literal depiction of the exact thing mentioned — '
+    + 'never a loose association, never a visually confusing or overly detailed drawing. Prefer vivid emoji-style '
+    + 'colour art for concrete objects and clean line icons for abstract concepts. '
+    + 'You MUST choose only from the given candidates, and every element must get a DIFFERENT drawing. '
+    + 'If no candidate fits an element at all, use "none" for it. '
+    + 'Return ONLY JSON: {"picks": {"<element index>": "<chosen icon id or none>"}}.';
+  const user = JSON.stringify({
+    narration: sceneNarration,
+    elements: reqs.map((r) => ({
+      index: r.eIndex, concept: r.keyword, label: r.label, candidates: r.candidates.map((c) => c.id),
+    })),
   });
-  // Titles ride the first sentence (drawn quickly at the very start).
-  elements.forEach((el, i) => { if (isTitle[i]) { sentOf[i] = 0; shareCount[0]++; } });
-
-  const weights = elements.map((el, i) => lens[sentOf[i]] / (shareCount[sentOf[i]] || 1));
-  return { sentOf, weights };
+  try {
+    const out = await completeJSON({
+      provider, apiKey,
+      model: localStorage.getItem('ai_model') || undefined,
+      customEndpoint: localStorage.getItem('ai_custom_endpoint') || '',
+      system, user, images,
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined,
+    });
+    return (out && out.picks) || {};
+  } catch (e) {
+    console.warn('[ai-icons] drawing choice failed, using keyword scoring:', e?.message || e);
+    return {};
+  }
 }
 
 export async function buildProject(scriptJson, onProgress) {
@@ -302,6 +397,12 @@ export async function buildProject(scriptJson, onProgress) {
   const scenes = scriptJson.scenes || [];
   const totalSteps = scenes.length * 3; // Estimate progress steps
   let currentStep = 0;
+
+  // Pick the narrator ONCE for the whole video: the user's saved voice if it matches the video's
+  // language, otherwise a random male/female voice of that language ('random' is the default) —
+  // chosen here (not per scene) so every scene is spoken by the same person.
+  const narratorVoice = resolveVoice(lang, localStorage.getItem('tts_voice') || 'random');
+  console.log(`[tts] narrator: ${narratorVoice.locale} ${narratorVoice.name}`);
 
   // Track used icons across the ENTIRE video to prevent duplicates. We dedupe by a CANONICAL
   // key (not the raw id), so two look-alike icons from different sets — e.g. "tabler:sparkles"
@@ -432,7 +533,7 @@ export async function buildProject(scriptJson, onProgress) {
     let voiceDuration = 5.0; // Default fallback
     if (sc.narration) {
       updateProgress(t('generatingVoiceover', { n: sIndex + 1 }));
-      const ttsUrl = await generateVoiceoverAudio(sc.narration, lang);
+      const ttsUrl = await generateVoiceoverAudio(sc.narration, lang, narratorVoice);
       if (ttsUrl) {
         voiceDuration = await getAudioDuration(ttsUrl, sc.narration, lang);
         sceneData.audio = {
@@ -446,8 +547,28 @@ export async function buildProject(scriptJson, onProgress) {
       }
     }
 
-    // B. Resolve elements (shapes, texts, icons)
+    // B0. AI drawing choice: collect the real candidate drawings for every icon element in this
+    // scene, then ask the configured model (reading the narration) to pick the best one for each.
+    // The picks are validated against the candidate lists; anything missing falls back to the
+    // keyword-scoring resolution below, so builds never depend on this call succeeding.
     const elementsData = sc.elements || [];
+    const iconRequests = [];
+    // Without a usable model there is no one to ask — skip the candidate gathering entirely.
+    const canAskAI = !!localStorage.getItem('ai_apikey') || (localStorage.getItem('ai_provider') || 'gemini') === 'custom';
+    for (let eIndex = 0; canAskAI && eIndex < elementsData.length; eIndex++) {
+      const item = elementsData[eIndex];
+      if (item.kind !== 'icon' || String(item.icon || '').startsWith('fluent-emoji-flat:')) continue;
+      const candidates = await gatherIconCandidates(
+        translateArabicIcon(item.icon || ''), translateArabicIcon(item.label || ''), isIconUsed);
+      if (candidates.length > 1) {
+        iconRequests.push({ eIndex, keyword: item.icon || '', label: item.label || '', candidates });
+      }
+    }
+    const aiPicks = await aiPickIcons(sc.narration || '', iconRequests);
+    const candidateKind = new Map();
+    for (const r of iconRequests) for (const c of r.candidates) candidateKind.set(c.id, c.kind);
+
+    // B. Resolve elements (shapes, texts, icons)
     for (let eIndex = 0; eIndex < elementsData.length; eIndex++) {
       const item = elementsData[eIndex];
       let el = null;
@@ -475,6 +596,16 @@ export async function buildProject(scriptJson, onProgress) {
         let asset = null;
         let finalIconName = '';
 
+        // 0. The AI's pick wins when it resolves: accepted only if it is one of the candidates
+        // we actually offered (never a hallucinated id) and still unused in this video.
+        const aiPick = aiPicks[String(eIndex)];
+        if (aiPick && candidateKind.has(aiPick) && !isIconUsed(aiPick)) {
+          try {
+            asset = await fetchIcon(aiPick, candidateKind.get(aiPick));
+            if (asset) finalIconName = aiPick;
+          } catch (e) { asset = null; }
+        }
+
         // Compile candidate queries in order of ACCURACY: the AI's icon keyword, then its
         // close synonyms, then the element's LABEL (which describes the concept in words — far
         // more relevant than a generic icon when the keyword can't be resolved), and only as an
@@ -488,7 +619,7 @@ export async function buildProject(scriptJson, onProgress) {
         }
         candidateQueries.push('sparkle', 'lightbulb', 'target', 'book', 'gear', 'rocket', 'shield', 'clock', 'cloud', 'globe');
 
-        for (const query of candidateQueries) {
+        if (!asset) for (const query of candidateQueries) {
           let cleanQuery = query.toLowerCase().trim();
           if (!cleanQuery) continue;
           // Normalize concept variants → one reliable keyword (e.g. "teamwork"→handshake,
@@ -534,10 +665,8 @@ export async function buildProject(scriptJson, onProgress) {
             try {
               // Combined = remote search + every LOCAL name match across the complete emoji sets,
               // so the AI picks from the full universe of coloured drawings, not a shortlist.
-              // Brand/file-icon sets are excluded HERE (they stay browsable in the library): their
-              // names collide with real objects — "logos:lighthouse" is the Google audit tool, not
-              // a lighthouse — and a stray brand logo inside an explainer scene reads as a mistake.
-              const AI_COLOR_EXCLUDE = /^(logos|devicon|skill-icons|vscode-icons|material-icon-theme|catppuccin|gcp|cryptocurrency-color|selfhst|token-branded):/;
+              // Brand/file-icon sets are excluded (module-level AI_COLOR_EXCLUDE): their names
+              // collide with real objects and a stray logo inside an explainer reads as a mistake.
               const ids = (await searchCombined(emojiQ, 'color', 24))
                 .filter(id => !AI_COLOR_EXCLUDE.test(id) && !isIconUsed(id));
               const scored = ids
@@ -568,9 +697,7 @@ export async function buildProject(scriptJson, onProgress) {
           // or prefix hit) we use it; otherwise we keep the engine's own relevance order so
           // semantic matches (email → envelope, saving money → piggy-bank) still work.
           try {
-            // Brand-logo line sets (app/company glyphs) are likewise kept out of AI scenes —
-            // their names are product names that collide with real words.
-            const AI_LINE_EXCLUDE = /^(arcticons|simple-icons|cbi|token|streamline-logos|fa6-brands|fa7-brands|brandico|entypo-social):/;
+            // Brand-logo line sets are likewise kept out of AI scenes (module-level exclude).
             const ids = (await searchCombined(cleanQuery, 'line', 32)).filter(id => !AI_LINE_EXCLUDE.test(id));
             const unused = ids.filter(id => !isIconUsed(id));
             const strong = unused
@@ -629,68 +756,50 @@ export async function buildProject(scriptJson, onProgress) {
     // C. Apply visual template layout
     applySceneLayout(sceneData, dir, projectData.width, projectData.height);
 
-    // D. Sync each drawing to the narration SENTENCE it illustrates, THEN leave a clear reading
-    // beat. The AI writes the elements in narration order — one drawing per spoken sentence (see
-    // prompt.js) — so every element gets a time slot as long as its sentence. Inside that slot the
-    // pen DRAWS for most of it (in step with the words), then LIFTS for a short pause: the hand is
-    // only rendered while drawing, so this pause is a moment where the finished drawing/writing
-    // sits alone on the board and the viewer can actually see and read it before the next one
-    // starts. Without it the pen would jump straight onto the next element and nothing is readable.
-    const zoomOverhead = 0.2;
-    const perElementDelay = 0.2;   // small gap between one element finishing and the next starting
+    // D. Sync every drawing to the narration SENTENCE it illustrates by ANCHORING it to the
+    // audio timeline. Each element gets an absolute window (see narrationWindows); the sequential
+    // delay/draw/pause chain is then fitted to those windows, with each element's delay absorbing
+    // whatever local error the minimum clamps introduced. This is what keeps sync from DRIFTING:
+    // previously errors accumulated across the scene (early elements raced, so all the remaining
+    // time piled up on the last one, which then crawled). Inside its window the pen draws at a
+    // natural hand speed (capped by the element's actual ink / character count), then LIFTS for a
+    // read beat: the hand is only rendered while drawing, so the finished drawing/writing sits
+    // alone on the board — in step with its own sentence — until the next sentence's element.
+    const zoomOverhead = 0.2; // schedule() inserts a 0.2s camera transition before the FIRST draw
     const elCount = sceneData.elements.length;
 
     if (elCount > 0) {
-      // Per-element weight = spoken length of its narration sentence, so a long sentence earns a
-      // long slot and a short one a short slot — the visual rhythm follows the voice's rhythm.
-      const { weights } = narrationPlan(sceneData.elements, sc.narration || '');
-      const weightTotal = weights.reduce((a, b) => a + b, 0) || elCount;
-      const overhead = zoomOverhead + Math.max(0, elCount - 1) * perElementDelay;
-      const available = Math.max(1.5, voiceDuration - overhead);
+      const usableEnd = Math.max(zoomOverhead + 1.2, voiceDuration - 0.15);
+      const windows = narrationWindows(sceneData.elements, sc.narration || '', zoomOverhead, usableEnd);
 
-      const drawFrac = 0.7; // the pen draws ~70% of the slot; the remaining ~30% is the read beat
+      let cursor = 0; // mirrors scene.schedule(): the next element starts at cursor + its delay
       sceneData.elements.forEach((el, idx) => {
-        const slot = available * (weights[idx] / weightTotal);
-        // Text needs longer than an icon to actually be read, so guarantee a bigger minimum hold
-        // for written elements. The hold is borrowed from the draw time (never overflows the slot,
-        // so audio & visuals stay in sync); tiny slots keep at least a 0.5s draw.
-        const minHold = el.type === 'text' ? 0.9 : 0.6;
-        let draw = Math.min(9, Math.max(0.5, slot * drawFrac));
-        let hold = slot - draw;
-        if (hold < minHold) { hold = Math.min(minHold, Math.max(0.1, slot - 0.5)); draw = slot - hold; }
-        el.drawTime = +Math.max(0.4, draw).toFixed(2);
-        el.pause = +Math.max(0.1, hold).toFixed(2);
-        el.delay = idx === 0 ? 0 : perElementDelay;
-      });
-    }
+        const [wStart, wEnd] = windows[idx];
+        // schedule() adds the 0.2s zoom transition AFTER the first element's delay, so its pen
+        // actually starts at delay + 0.2 — account for it so the anchor lands on the window.
+        const lead = idx === 0 ? zoomOverhead : 0;
+        const delay = Math.max(idx === 0 ? 0 : 0.05, wStart - cursor - lead);
+        const drawStart = cursor + delay + lead;
+        const slot = Math.max(0.6, wEnd - drawStart);
 
-    // Keep the LAST drawing in step with the final words. Any leftover scene time — the audio's
-    // trailing silence, a capped draw, the narration tail — must NOT be dumped into the last
-    // element's pause (that's what made the last shape finish early and sit there fully drawn &
-    // colored while the narrator kept talking, then snap to a zoom-out). Instead we hand the
-    // whole remainder to the last element as DRAW time, so the pen is still moving through the
-    // closing narration, leaving just a short hold for the closing zoom-out. Only if that would
-    // stretch a single small drawing unnaturally slowly do we cap the draw and let the surplus
-    // fall back into the hold.
-    const targetVisual = Math.max(1.5, voiceDuration - 0.15);
-    const lastEl = sceneData.elements[sceneData.elements.length - 1];
-    if (lastEl) {
-      // A reading beat on the last element too (longer for text), then the closing zoom-out
-      // reveals the whole board — so the final drawing is also seen finished, not raced past.
-      const closingHold = lastEl.type === 'text' ? 1.0 : 0.7;
-      const before = sceneData.elements.slice(0, -1).reduce((acc, el) => {
-        return acc + (el.delay || 0) + el.drawTime + el.pause;
-      }, zoomOverhead);
-      const remaining = targetVisual - before - (lastEl.delay || 0);
-      const maxLastDraw = Math.max(lastEl.drawTime, 6); // never crawl a small icon forever
-      let lastDraw = Math.max(0.5, remaining - closingHold);
-      let lastPause = closingHold;
-      if (lastDraw > maxLastDraw) {                // surplus (long audio tail) → hold, not draw
-        lastPause = Math.max(closingHold, remaining - maxLastDraw);
-        lastDraw = maxLastDraw;
-      }
-      lastEl.drawTime = +lastDraw.toFixed(2);
-      lastEl.pause = +lastPause.toFixed(2);
+        // Draw at a natural pace within the slot; the remainder is the read beat. The last
+        // element may stretch a little more (the pen keeps moving through the closing words)
+        // and holds longer for the closing zoom-out — but it is CAPPED by its natural time,
+        // so a long audio tail becomes hold, never a crawling pen.
+        const isLast = idx === elCount - 1;
+        const natural = naturalDrawTime(el);
+        const minHold = isLast ? (el.type === 'text' ? 1.0 : 0.7)
+                               : (el.type === 'text' ? 0.9 : 0.5);
+        let draw = Math.min(Math.max(0.5, slot * (isLast ? 0.8 : 0.75)),
+                            natural * (isLast ? 1.6 : 1.35));
+        if (slot - draw < minHold) draw = Math.max(0.4, slot - minHold);
+        const hold = Math.max(0.1, slot - draw);
+
+        el.drawTime = +draw.toFixed(2);
+        el.pause = +hold.toFixed(2);
+        el.delay = +delay.toFixed(2);
+        cursor = drawStart + draw + hold; // == schedule()'s holdEnd for this element
+      });
     }
 
     projectData.scenes.push(sceneData);

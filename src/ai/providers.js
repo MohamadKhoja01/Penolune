@@ -3,12 +3,34 @@ import { getSystemPrompt } from './prompt.js';
 
 export async function generateScript({ provider, apiKey, model, prompt, customEndpoint, searchEnabled, durationMode, signal }) {
   const systemPrompt = getSystemPrompt(durationMode, searchEnabled);
+  return completeJSON({ provider, apiKey, model, customEndpoint, signal, searchEnabled, system: systemPrompt, user: prompt });
+}
+
+// Which providers can actually SEE attached images (multimodal chat models).
+export const VISION_PROVIDERS = new Set(['gemini', 'openai', 'claude']);
+
+// Generic "ask the configured LLM, get JSON back" call — the same provider/key/model the user set
+// up for script generation, reusable for any structured task (e.g. picking the best drawing for
+// each narration sentence in builder.js). `searchEnabled` wires Gemini's googleSearch tool and is
+// only meaningful for script generation. `images` = [{ label, dataUrl }] attaches labelled PNGs
+// (each label text precedes its image so the model knows which candidate it is looking at);
+// they are sent on vision-capable providers and silently dropped elsewhere.
+export async function completeJSON({ provider, apiKey, model, customEndpoint, signal, searchEnabled = false, system, user, images = [] }) {
+  const systemPrompt = system;
+  const prompt = user;
+  const imgB64 = (dataUrl) => dataUrl.split(',')[1];
+  const imgMime = (dataUrl) => (dataUrl.match(/^data:([^;]+)/) || [])[1] || 'image/png';
 
   if (provider === 'gemini') {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-2.5-flash'}:generateContent?key=${apiKey}`;
-    
+
+    const parts = [{ text: prompt }];
+    for (const im of images) {
+      parts.push({ text: im.label });
+      parts.push({ inline_data: { mime_type: imgMime(im.dataUrl), data: imgB64(im.dataUrl) } });
+    }
     const requestBody = {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts }],
       systemInstruction: { parts: [{ text: systemPrompt }] },
       generationConfig: searchEnabled ? {} : { responseMimeType: 'application/json' }
     };
@@ -58,11 +80,20 @@ export async function generateScript({ provider, apiKey, model, prompt, customEn
       headers['Authorization'] = `Bearer ${apiKey}`;
     }
 
+    // Images ride only on OpenAI (multimodal); DeepSeek/custom chat endpoints are text-only.
+    let userContent = prompt;
+    if (provider === 'openai' && images.length) {
+      userContent = [{ type: 'text', text: prompt }];
+      for (const im of images) {
+        userContent.push({ type: 'text', text: im.label });
+        userContent.push({ type: 'image_url', image_url: { url: im.dataUrl } });
+      }
+    }
     const body = {
       model: model || (provider === 'openai' ? 'gpt-5.6-sol' : provider === 'deepseek' ? 'deepseek-chat' : 'llama3'),
       messages: [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: prompt }
+        { role: 'user', content: userContent }
       ]
     };
 
@@ -89,6 +120,14 @@ export async function generateScript({ provider, apiKey, model, prompt, customEn
   } else if (provider === 'claude') {
     // Anthropic Claude client-side fetch (supports custom proxies if configured)
     const url = 'https://api.anthropic.com/v1/messages';
+    let content = prompt;
+    if (images.length) {
+      content = [{ type: 'text', text: prompt }];
+      for (const im of images) {
+        content.push({ type: 'text', text: im.label });
+        content.push({ type: 'image', source: { type: 'base64', media_type: imgMime(im.dataUrl), data: imgB64(im.dataUrl) } });
+      }
+    }
     const res = await fetch(url, {
       method: 'POST',
       headers: {
@@ -101,7 +140,7 @@ export async function generateScript({ provider, apiKey, model, prompt, customEn
         model: model || 'claude-fable-5',
         max_tokens: 4000,
         system: systemPrompt,
-        messages: [{ role: 'user', content: prompt }]
+        messages: [{ role: 'user', content }]
       }),
       signal
     });
