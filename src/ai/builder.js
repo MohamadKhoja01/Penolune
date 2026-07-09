@@ -404,6 +404,10 @@ export async function buildProject(scriptJson, onProgress) {
   const narratorVoice = resolveVoice(lang, localStorage.getItem('tts_voice') || 'random');
   console.log(`[tts] narrator: ${narratorVoice.locale} ${narratorVoice.name}`);
 
+  // Count scenes whose narration produced NO audio (no TTS server + no key) so the caller can warn
+  // the user their video is partly silent instead of leaving them to wonder why it's quiet.
+  let silentScenes = 0;
+
   // Track used icons across the ENTIRE video to prevent duplicates. We dedupe by a CANONICAL
   // key (not the raw id), so two look-alike icons from different sets — e.g. "tabler:sparkles"
   // and "lucide:sparkles" — count as the SAME drawing and are never used twice in the video.
@@ -544,6 +548,7 @@ export async function buildProject(scriptJson, onProgress) {
       } else {
         // No neural voice this run → silent scene (never robotic). Keep timing from the text.
         voiceDuration = estimateSpeechDuration(sc.narration, lang);
+        silentScenes++;
       }
     }
 
@@ -806,8 +811,11 @@ export async function buildProject(scriptJson, onProgress) {
     updateProgress(t('sceneBuilt', { n: sIndex + 1 }));
   }
 
-  // 3. Construct and return final Project instance
-  return new Project(projectData);
+  // 3. Construct and return final Project instance. `_silentScenes` is a transient build hint for
+  // the UI (Project.toJSON omits it, so it is never persisted).
+  const project = new Project(projectData);
+  project._silentScenes = silentScenes;
+  return project;
 }
 
 // Estimate how long the BROWSER's speech synthesis will actually take to read a text. Measured

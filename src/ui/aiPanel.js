@@ -277,11 +277,11 @@ export function showAiPanel(app) {
           class: 'btn primary', 
           onClick: async () => {
             if (!apiKey && provider !== 'custom') {
-              alert(t('apiKeyRequired') || 'Please enter an API Key first.');
+              toast(t('apiKeyRequired') || 'Please enter an API Key first.', 'danger');
               return;
             }
             if (!prompt.trim()) {
-              alert(t('promptRequired') || 'Please enter a description first.');
+              toast(t('promptRequired') || 'Please enter a description first.', 'danger');
               return;
             }
             try {
@@ -306,7 +306,7 @@ export function showAiPanel(app) {
               phase = 'preview';
               render();
             } catch (err) {
-              alert(`Error: ${err.message}`);
+              toast(t('aiGenerateFailed', { msg: err.message }) || `Error: ${err.message}`, 'danger');
               phase = 'input';
               render();
             }
@@ -493,12 +493,18 @@ export function showAiPanel(app) {
 
               // Load project into editor
               app.loadProject(project);
-              
+
               if (modalEl) modalEl.remove();
               modalEl = null;
-              toast(t('projectGeneratedSuccess') || 'Video generated successfully!', 'good');
+              // Some scenes may have built without narration (no TTS server reachable and no
+              // OpenAI key) — tell the user instead of leaving them to wonder why it's quiet.
+              if (project._silentScenes > 0) {
+                toast(t('someScenesSilent', { n: project._silentScenes }), 'warn');
+              } else {
+                toast(t('projectGeneratedSuccess') || 'Video generated successfully!', 'good');
+              }
             } catch (err) {
-              alert(`Generation Failed: ${err.message}`);
+              toast(t('aiBuildFailed', { msg: err.message }) || `Generation Failed: ${err.message}`, 'danger');
               phase = 'preview';
               render();
             }
