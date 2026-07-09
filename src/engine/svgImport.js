@@ -220,7 +220,10 @@ function walk(el, inherited, out, mtx, gradients) {
   else if (tag === 'polygon') d = pointsPath(el.getAttribute('points'), true);
 
   if (d) {
-    const fill = resolveColor(ctx.fill === undefined ? null : ctx.fill, gradients);
+    // SVG spec: an unspecified fill defaults to BLACK — many logo/glyph icons (e.g. logos:500px)
+    // are a bare <path d="…"/> with no paint attributes at all. Dropping them rendered the icon
+    // as "no drawable shapes"; painting them black matches exactly what the thumbnail shows.
+    const fill = resolveColor(ctx.fill === undefined ? '#000000' : ctx.fill, gradients);
     const stroke = resolveColor(ctx.stroke, gradients);
     let w = parseFloat(ctx['stroke-width']);
     if (isNaN(w)) w = stroke ? 2 : 0;
