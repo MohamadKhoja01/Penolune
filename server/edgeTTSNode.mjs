@@ -205,10 +205,10 @@ function synthOnce(text, lang, opts, chromium) {
   });
 }
 
-// Synthesize `text` → MP3 Buffer, self-healing against Microsoft's periodic version bumps: try the
-// last-known-good build first, and on a 403 walk newer majors until one is accepted, caching it for
-// the rest of the process. Non-403 failures (network/timeout) fail fast without churning versions.
-export async function edgeTTSNode(text, lang = 'en', opts = {}) {
+// One full synthesis with a GIVEN opts, self-healing against Microsoft's periodic version bumps:
+// try the last-known-good build first, and on a 403 walk newer majors until one is accepted,
+// caching it for the rest of the process. Non-403 failures (network/timeout) fail fast.
+async function synthAllVersions(text, lang, opts) {
   let lastErr;
   for (const chromium of versionCandidates()) {
     try {
@@ -225,4 +225,22 @@ export async function edgeTTSNode(text, lang = 'en', opts = {}) {
     }
   }
   throw lastErr; // every candidate 403'd — surface the last failure
+}
+
+// Synthesize `text` → MP3 Buffer. If a SPECIFIC voice was requested and it fails (the readaloud
+// service offers only a subset of Azure's regional neural voices — an unsupported one yields
+// "no audio received"), retry ONCE with the language's default voice so the scene still gets
+// narration instead of falling silent. A 403 is not a voice problem, so it is not retried here.
+export async function edgeTTSNode(text, lang = 'en', opts = {}) {
+  try {
+    return await synthAllVersions(text, lang, opts);
+  } catch (e) {
+    const fallback = EDGE_VOICES[lang] || EDGE_VOICES.en;
+    const requested = opts.voice;
+    if (requested && !is403(e) && (requested.name !== fallback.name || requested.locale !== fallback.locale)) {
+      console.warn(`[edge-tts] voice ${requested.locale}/${requested.name} failed (${e.message}); retrying with default ${fallback.locale}/${fallback.name}`);
+      return await synthAllVersions(text, lang, { ...opts, voice: fallback });
+    }
+    throw e;
+  }
 }
