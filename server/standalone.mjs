@@ -14,7 +14,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { edgeTTSNode } from './edgeTTSNode.mjs';
+import { edgeTTSNode, sanitizeVoice, sanitizeRate } from './edgeTTSNode.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
@@ -38,15 +38,18 @@ function readBody(req) {
 
 async function handleTTS(req, res) {
   const body = await readBody(req);
-  let text = '', lang = 'en';
-  try { const j = JSON.parse(body || '{}'); text = j.text || ''; lang = j.lang || 'en'; } catch {}
+  let text = '', lang = 'en', voice = null, rate = null;
+  try {
+    const j = JSON.parse(body || '{}');
+    text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate);
+  } catch {}
   if (!text) { res.writeHead(400); return res.end('missing text'); }
   const t0 = Date.now();
   try {
-    const mp3 = await edgeTTSNode(text, lang);
+    const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }) });
     res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     res.end(mp3);
-    console.log(`[edge-tts] ✅ ${lang} · ${mp3.length} bytes · ${Date.now() - t0}ms · "${text.slice(0, 40)}…"`);
+    console.log(`[edge-tts] ✅ ${lang}${voice ? ` · ${voice.name}` : ''} · ${mp3.length} bytes · ${Date.now() - t0}ms · "${text.slice(0, 40)}…"`);
   } catch (e) {
     console.warn(`[edge-tts] ❌ ${e.message}`);
     res.writeHead(502, { 'Access-Control-Allow-Origin': '*' });

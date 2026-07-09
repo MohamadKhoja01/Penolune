@@ -12,7 +12,8 @@
 const TRUSTED_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 const WSS_BASE = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1';
 const GEC_VERSION = '1-133.0.3065.82'; // must track a current Edge build — stale versions get 403
-const OUTPUT_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
+// 96 kbit — double the old 48 kbit; free on the same service and audibly cleaner (see edgeTTSNode).
+const OUTPUT_FORMAT = 'audio-24khz-96kbitrate-mono-mp3';
 
 // Recommended natural voices per language. Full SSML voice names follow Microsoft's pattern:
 // "Microsoft Server Speech Text to Speech Voice (<locale>, <ShortName>)".

@@ -3,6 +3,7 @@ import { h, toast } from './components.js';
 import { t } from './i18n.js';
 import { generateScript } from '../ai/providers.js';
 import { buildProject } from '../ai/builder.js';
+import { VOICE_CATALOG, voiceId } from '../ai/voices.js';
 
 let modalEl = null;
 
@@ -50,6 +51,7 @@ export function showAiPanel(app) {
   let model = localStorage.getItem('ai_model') || '';
   let customEndpoint = localStorage.getItem('ai_custom_endpoint') || '';
   let isVoiceEnabled = localStorage.getItem('ai_voice_enabled') !== 'false';
+  let ttsVoice = localStorage.getItem('tts_voice') || 'random';
   let isSearchEnabled = localStorage.getItem('ai_search_enabled') === 'true';
   let targetDuration = localStorage.getItem('ai_target_duration') || 'simple';
   if (!['shorts', 'simple', 'standard', 'youtube'].includes(targetDuration)) {
@@ -76,6 +78,7 @@ export function showAiPanel(app) {
     localStorage.setItem('ai_model', model);
     localStorage.setItem('ai_custom_endpoint', customEndpoint);
     localStorage.setItem('ai_voice_enabled', String(isVoiceEnabled));
+    localStorage.setItem('tts_voice', ttsVoice);
     localStorage.setItem('ai_search_enabled', String(isSearchEnabled));
     localStorage.setItem('ai_target_duration', targetDuration);
   };
@@ -203,10 +206,32 @@ export function showAiPanel(app) {
         checked: isVoiceEnabled,
         onChange: (e) => { isVoiceEnabled = e.target.checked; saveSettings(); }
       });
-      form.appendChild(h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: '8px 0' } }, 
-        voiceCheck, 
+      form.appendChild(h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: '8px 0' } },
+        voiceCheck,
         h('span', {}, t('voiceover') || 'Enable Audio Narration (Voiceover)')
       ));
+
+      // Narrator voice selector — free Edge neural voices, male & female, grouped by language.
+      // 'random' (default) lets the AI pick a fitting voice for the video's language; a specific
+      // pick is honored whenever the generated video is in that voice's language.
+      const langGroupNames = { ar: 'العربية', en: 'English', tr: 'Türkçe' };
+      const genderMark = (g) => (g === 'f' ? '👩' : '👨');
+      // Standout voices lead each group with a ⭐ as a quality hint; the automatic option picks
+      // a random voice from the WHOLE group (natural randomness across every dialect).
+      const voiceOption = (v) => h('option', { value: voiceId(v), selected: ttsVoice === voiceId(v) },
+        `${v.top ? '⭐ ' : ''}${genderMark(v.gender)} ${v.label}`);
+      const voiceSelect = h('select', {
+        style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)' },
+        onChange: (e) => { ttsVoice = e.target.value; saveSettings(); }
+      },
+        h('option', { value: 'random', selected: ttsVoice === 'random' }, t('voiceRandom') || '🎲 Automatic — a random voice for the language'),
+        ...Object.entries(VOICE_CATALOG).map(([lg, voices]) =>
+          h('optgroup', { label: langGroupNames[lg] || lg },
+            ...[...voices].sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0)).map(voiceOption)
+          )
+        )
+      );
+      form.appendChild(h('div', { class: 'field' }, h('label', {}, t('narratorVoice') || 'Narrator voice'), voiceSelect));
 
       // Smart search toggle
       const searchCheck = h('input', {

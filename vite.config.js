@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { edgeTTSNode } from './server/edgeTTSNode.mjs';
+import { edgeTTSNode, sanitizeVoice, sanitizeRate } from './server/edgeTTSNode.mjs';
 
 // Dev-server endpoint that speaks text with Microsoft Edge's free neural voices, SERVER-SIDE.
 // The browser can't set the headers the service needs on a WebSocket, so it must go through Node
@@ -13,16 +13,19 @@ function edgeTtsPlugin() {
         let body = '';
         req.on('data', (c) => { body += c; });
         req.on('end', async () => {
-          let text = '', lang = 'en';
-          try { const j = JSON.parse(body || '{}'); text = j.text || ''; lang = j.lang || 'en'; } catch {}
+          let text = '', lang = 'en', voice = null, rate = null;
+          try {
+            const j = JSON.parse(body || '{}');
+            text = j.text || ''; lang = j.lang || 'en'; voice = sanitizeVoice(j.voice); rate = sanitizeRate(j.rate);
+          } catch {}
           if (!text) { res.statusCode = 400; return res.end('missing text'); }
           const t0 = Date.now();
           try {
-            const mp3 = await edgeTTSNode(text, lang);
+            const mp3 = await edgeTTSNode(text, lang, { ...(voice && { voice }), ...(rate && { rate }) });
             res.setHeader('Content-Type', 'audio/mpeg');
             res.setHeader('Cache-Control', 'no-store');
             res.end(mp3);
-            console.log(`[edge-tts] ✅ ${lang} · ${mp3.length} bytes · ${Date.now() - t0}ms · "${text.slice(0, 40)}…"`);
+            console.log(`[edge-tts] ✅ ${lang}${voice ? ` · ${voice.name}` : ''} · ${mp3.length} bytes · ${Date.now() - t0}ms · "${text.slice(0, 40)}…"`);
           } catch (e) {
             console.warn(`[edge-tts] ❌ ${e.message} — the browser will use its built-in (robotic) voice instead`);
             res.statusCode = 502; res.end(String(e.message || e));

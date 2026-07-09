@@ -24,7 +24,9 @@ const WS_PATH = '/consumer/speech/synthesize/readaloud/edge/v1';
 // because Microsoft bumped the minimum again.
 const BASE_CHROMIUM = '133.0.3065.82';
 let activeChromium = BASE_CHROMIUM; // process-lifetime cache of the last version that worked
-const OUTPUT_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
+// 96 kbit — double the old 48 kbit. The readaloud service streams it for free, and the extra
+// bandwidth audibly cleans up consonants/sibilants, which the older regional voices need most.
+const OUTPUT_FORMAT = 'audio-24khz-96kbitrate-mono-mp3';
 
 // Everything the version influences: the GEC version string and the User-Agent (both must agree).
 function versionHeaders(chromium) {
@@ -54,6 +56,26 @@ export const EDGE_VOICES = {
   en: { locale: 'en-US', name: 'GuyNeural' },      // female: AriaNeural
   tr: { locale: 'tr-TR', name: 'AhmetNeural' },    // female: EmelNeural
 };
+
+// Validate a client-supplied voice ({locale, name}) before it is spliced into SSML attributes:
+// only strict identifier shapes pass (e.g. "ar-EG" / "SalmaNeural"); anything else → null, and
+// the caller falls back to the language default. This keeps /api/tts safe from markup injection.
+export function sanitizeVoice(v) {
+  if (!v || typeof v !== 'object') return null;
+  const locale = String(v.locale || '');
+  const name = String(v.name || '');
+  if (!/^[a-z]{2,3}-[A-Za-z]{2,10}$/.test(locale)) return null;
+  if (!/^[A-Za-z]{2,40}$/.test(name)) return null;
+  return { locale, name };
+}
+
+// Validate a client-supplied prosody rate ("-4%", "+10%") before it enters the SSML; anything
+// outside the strict shape (or a silly magnitude) → null, and the default pace is used.
+export function sanitizeRate(r) {
+  const m = /^([+-])(\d{1,2})%$/.exec(String(r || ''));
+  if (!m || Number(m[2]) > 50) return null;
+  return m[0];
+}
 
 // Sec-MS-GEC token: current time in Windows file-time ticks (100 ns units since 1601), floored to
 // the nearest 5-minute boundary, concatenated with the trusted token, SHA-256, upper hex.

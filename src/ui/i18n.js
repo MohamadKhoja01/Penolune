@@ -496,6 +496,8 @@ const D = {
   modelDeepSeekV3: { en: 'DeepSeek V3 (Chat)', ar: 'DeepSeek V3 (دردشة)', tr: 'DeepSeek V3 (Sohbet)' },
   modelDeepSeekR1: { en: 'DeepSeek R1 (Reasoner)', ar: 'DeepSeek R1 (استدلال متقدم)', tr: 'DeepSeek R1 (Akıl Yürütme)' },
   voiceover: { en: 'Generate Voiceover Narration', ar: 'توليد تعليق صوتي للمشهد', tr: 'Seslendirme Anlatımı Oluştur' },
+  narratorVoice: { en: 'Narrator voice (free)', ar: 'صوت الراوي (مجاني)', tr: 'Anlatıcı sesi (ücretsiz)' },
+  voiceRandom: { en: '🎲 Automatic — a random voice for the language', ar: '🎲 تلقائي — صوت عشوائي مناسب للغة', tr: '🎲 Otomatik — dile uygun rastgele ses' },
   smartSearch: { en: 'Search the internet & summarize books/articles', ar: 'البحث بالإنترنت وتلخيص المصادر والمقالات', tr: 'İnternette ara ve kitapları/makaleleri özetle' },
   targetVideoLength: { en: 'Target Video Length:', ar: 'طول الفيديو المستهدف:', tr: 'Hedef Video Süresi:' },
   durationShorts: { en: 'Very Short Video (Shorts/Reels - few seconds, 1 scene)', ar: 'فيديو قصير جداً (ريلز/شورتس - ثوانٍ معدودة، مشهد واحد)', tr: 'Çok Kısa Video (Shorts/Reels - birkaç saniye, 1 sahne)' },
