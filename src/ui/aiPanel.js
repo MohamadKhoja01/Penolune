@@ -1,7 +1,7 @@
 // Renders the optional AI Director modal panel with script editor and builder controls.
 import { h, toast } from './components.js';
 import { t } from './i18n.js';
-import { generateScript } from '../ai/providers.js';
+import { generateScript, completeJSON } from '../ai/providers.js';
 import { buildProject } from '../ai/builder.js';
 import { VOICE_CATALOG, voiceId } from '../ai/voices.js';
 
@@ -81,6 +81,40 @@ export function showAiPanel(app) {
     localStorage.setItem('tts_voice', ttsVoice);
     localStorage.setItem('ai_search_enabled', String(isSearchEnabled));
     localStorage.setItem('ai_target_duration', targetDuration);
+  };
+
+  // Ask the model to rewrite ONE scene in place, keeping the language and topic but making it fresh
+  // and avoiding icons already used by the other scenes. Returns a normalized scene object.
+  const regenerateScene = async (sIdx) => {
+    const scene = script.scenes[sIdx];
+    const lang = script.lang || 'en';
+    const otherIcons = [];
+    script.scenes.forEach((s, i) => {
+      if (i === sIdx) return;
+      (s.elements || []).forEach((el) => { if (el.kind === 'icon' && el.icon) otherIcons.push(el.icon); });
+    });
+    const system =
+      'You are the AI Director for a whiteboard explainer video. Rewrite ONE scene of an existing '
+      + 'script, keeping the same language and overall topic but making it fresh and clearly distinct '
+      + 'from the other scenes. Return ONLY JSON (no markdown) for a SINGLE scene with this schema: '
+      + '{"name":"...","layout":"split|comparison|steps|central","narration":"...","elements":['
+      + '{"kind":"title|icon|bullet|text","text":"...","icon":"single_english_keyword","label":"..."}]}. '
+      + 'Use 1 title + 3-5 icon elements (each icon a single concrete English keyword) + at most 2 short '
+      + 'text/bullet elements. Do NOT reuse any of these icons already used elsewhere: '
+      + (otherIcons.join(', ') || 'none') + '.';
+    const user = JSON.stringify({
+      title: script.title, lang,
+      otherScenes: script.scenes.filter((_, i) => i !== sIdx).map((s) => ({ name: s.name, narration: s.narration })),
+      sceneToRewrite: { name: scene.name, layout: scene.layout, narration: scene.narration },
+    });
+    const out = await completeJSON({
+      provider, apiKey, model: model || undefined,
+      customEndpoint: provider === 'custom' ? customEndpoint : undefined,
+      system, user,
+    });
+    const ns = out && (Array.isArray(out.elements) ? out : out.scene || (Array.isArray(out.scenes) && out.scenes[0]));
+    if (!ns || !Array.isArray(ns.elements)) throw new Error('bad scene');
+    return { name: ns.name || scene.name, layout: ns.layout || scene.layout || 'split', narration: ns.narration || '', elements: ns.elements };
   };
 
   const render = () => {
@@ -363,11 +397,29 @@ export function showAiPanel(app) {
               h('option', { value: 'steps', selected: scene.layout === 'steps' }, t('layoutSteps') || 'Steps/Flow'),
               h('option', { value: 'central', selected: scene.layout === 'central' }, t('layoutCentral') || 'Central Focal')
             ),
+            // Regenerate just this scene
+            h('button', {
+              class: 'btn small',
+              title: t('regenerateScene'),
+              onClick: async (e) => {
+                if (!apiKey && provider !== 'custom') { toast(t('apiKeyRequired'), 'danger'); return; }
+                const b = e.currentTarget; b.disabled = true; const old = b.textContent; b.textContent = '…';
+                try {
+                  const ns = await regenerateScene(sIdx);
+                  script.scenes[sIdx] = ns;
+                  render();
+                  toast(t('sceneRegenerated', { n: sIdx + 1 }), 'good');
+                } catch (err) {
+                  b.disabled = false; b.textContent = old;
+                  toast(t('sceneRegenFailed', { msg: err.message }), 'danger');
+                }
+              }
+            }, '🔄'),
             // Delete scene
-            h('button', { 
-              class: 'btn small', 
-              style: { color: '#ef4444' }, 
-              onClick: () => { script.scenes.splice(sIdx, 1); render(); } 
+            h('button', {
+              class: 'btn small',
+              style: { color: '#ef4444' },
+              onClick: () => { script.scenes.splice(sIdx, 1); render(); }
             }, t('delete') || 'Delete')
           )
         );
