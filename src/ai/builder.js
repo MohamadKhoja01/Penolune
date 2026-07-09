@@ -561,15 +561,21 @@ export async function buildProject(scriptJson, onProgress) {
     const iconRequests = [];
     // Without a usable model there is no one to ask — skip the candidate gathering entirely.
     const canAskAI = !!localStorage.getItem('ai_apikey') || (localStorage.getItem('ai_provider') || 'gemini') === 'custom';
-    for (let eIndex = 0; canAskAI && eIndex < elementsData.length; eIndex++) {
-      const item = elementsData[eIndex];
-      if (item.kind !== 'icon' || String(item.icon || '').startsWith('fluent-emoji-flat:')) continue;
-      const candidates = await gatherIconCandidates(
-        translateArabicIcon(item.icon || ''), translateArabicIcon(item.label || ''), isIconUsed);
+    // Gather candidate drawings for EVERY icon element in this scene in parallel — the searches are
+    // independent (no icon is marked used until the sequential resolution below), so parallelizing
+    // just overlaps the network round-trips. Order is preserved so iconRequests stays deterministic.
+    const iconEls = canAskAI
+      ? elementsData.map((item, eIndex) => ({ item, eIndex }))
+          .filter(({ item }) => item.kind === 'icon' && !String(item.icon || '').startsWith('fluent-emoji-flat:'))
+      : [];
+    const gathered = await Promise.all(iconEls.map(({ item }) =>
+      gatherIconCandidates(translateArabicIcon(item.icon || ''), translateArabicIcon(item.label || ''), isIconUsed)));
+    iconEls.forEach(({ item, eIndex }, i) => {
+      const candidates = gathered[i] || [];
       if (candidates.length > 1) {
         iconRequests.push({ eIndex, keyword: item.icon || '', label: item.label || '', candidates });
       }
-    }
+    });
     const aiPicks = await aiPickIcons(sc.narration || '', iconRequests);
     const candidateKind = new Map();
     for (const r of iconRequests) for (const c of r.candidates) candidateKind.set(c.id, c.kind);
