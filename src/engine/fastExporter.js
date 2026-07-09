@@ -47,6 +47,9 @@ export class FastExporter {
 
   // Effective per-scene timeline. A scene lasts as long as its visuals OR its narration, whichever is
   // longer — mirroring the live player, which holds the last frame until the voiceover finishes.
+  // The project's background MUSIC (p.audio) is decoded once and mixed across the WHOLE video, just
+  // like the live player plays it as one continuous track — the realtime recorder captured it via
+  // audio.exportTrack(), but this faster-than-realtime path used to drop it entirely.
   async _timeline() {
     const p = this.project;
     const speed = p.playbackSpeed || 1.0;
@@ -62,7 +65,9 @@ export class FastExporter {
       scenes.push({ scene, sched, start: t, duration, visualDur, audioBuf, volume: scene.audio?.volume ?? 1 });
       t += duration;
     }
-    return { scenes, total: t, speed };
+    let music = null;
+    if (p.audio?.src) music = await this._decode(p.audio.src).catch(() => null);
+    return { scenes, total: t, speed, music, musicVolume: p.audio?.volume ?? 1 };
   }
 
   async _decode(dataUrl) {
@@ -79,7 +84,7 @@ export class FastExporter {
     const fps = p.fps || 30;
     const width = p.width, height = p.height;
     const tl = await this._timeline();
-    const hasAudio = tl.scenes.some((s) => s.audioBuf);
+    const hasAudio = tl.scenes.some((s) => s.audioBuf) || !!tl.music;
     const profile = this._profile();
 
     const { Muxer, ArrayBufferTarget } = await profile.muxer();
@@ -170,7 +175,9 @@ export class FastExporter {
     return tl.scenes[tl.scenes.length - 1];
   }
 
-  // Mix every scene's narration into one 48k stereo buffer, each clip starting at its scene offset.
+  // Mix every scene's narration AND the project's background music into one 48k stereo buffer.
+  // Narration clips start at their scene offset; the music plays continuously from t=0 (as the live
+  // player does), ducked to 25% during any scene that has narration so the voice stays clear.
   async _mix(tl) {
     const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const length = Math.max(1, Math.ceil(tl.total * 48000));
@@ -183,6 +190,20 @@ export class FastExporter {
       gain.gain.value = s.volume;
       src.connect(gain); gain.connect(octx.destination);
       src.start(s.start);
+    }
+    if (tl.music) {
+      const src = octx.createBufferSource();
+      src.buffer = tl.music;
+      const gain = octx.createGain();
+      const vol = tl.musicVolume;
+      // Step the music volume down during narration scenes and back up otherwise — the same
+      // ducking AudioManager applies live (bg × 0.25 while a voiceover is present).
+      gain.gain.setValueAtTime(tl.scenes[0]?.audioBuf ? vol * 0.25 : vol, 0);
+      for (const s of tl.scenes) {
+        gain.gain.setValueAtTime(s.audioBuf ? vol * 0.25 : vol, s.start);
+      }
+      src.connect(gain); gain.connect(octx.destination);
+      src.start(0);
     }
     return await octx.startRendering();
   }
