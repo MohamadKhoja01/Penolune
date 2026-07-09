@@ -134,7 +134,10 @@ export async function completeJSON({ provider, apiKey, model, customEndpoint, si
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
-        'dangerously-allow-html': 'true' // Claude version header reqs
+        // Required for calling the Anthropic API straight from a browser: without it the
+        // preflight is rejected by CORS and every Claude request fails. (The old
+        // 'dangerously-allow-html' header did not exist and had no effect.)
+        'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify({
         model: model || 'claude-fable-5',

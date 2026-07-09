@@ -491,7 +491,7 @@ const D = {
   modelOpenAiO3Mini: { en: 'o3-mini (Advanced Reasoning)', ar: 'o3-mini (استدلال متقدم)', tr: 'o3-mini (Gelişmiş Akıl Yürütme)' },
   modelClaudeFable5: { en: 'Claude Fable 5 (Recommended)', ar: 'Claude Fable 5 (موصى به)', tr: 'Claude Fable 5 (Önerilen)' },
   modelClaudeOpus48: { en: 'Claude Opus 4.8 (High intelligence)', ar: 'Claude Opus 4.8 (ذكاء عالي)', tr: 'Claude Opus 4.8 (Yüksek Zeka)' },
-  modelClaudeSonnet46: { en: 'Claude Sonnet 4.6 (Balanced)', ar: 'Claude Sonnet 4.6 (متوازن)', tr: 'Claude Sonnet 4.6 (Dengeli)' },
+  modelClaudeSonnet5: { en: 'Claude Sonnet 5 (Balanced)', ar: 'Claude Sonnet 5 (متوازن)', tr: 'Claude Sonnet 5 (Dengeli)' },
   modelClaudeHaiku45: { en: 'Claude Haiku 4.5 (Fast)', ar: 'Claude Haiku 4.5 (سريع)', tr: 'Claude Haiku 4.5 (Hızlı)' },
   modelDeepSeekV3: { en: 'DeepSeek V3 (Chat)', ar: 'DeepSeek V3 (دردشة)', tr: 'DeepSeek V3 (Sohbet)' },
   modelDeepSeekR1: { en: 'DeepSeek R1 (Reasoner)', ar: 'DeepSeek R1 (استدلال متقدم)', tr: 'DeepSeek R1 (Akıl Yürütme)' },

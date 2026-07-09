@@ -29,9 +29,9 @@ export function showAiPanel(app) {
     ],
     claude: [
       { id: 'claude-fable-5', name: t('modelClaudeFable5') || 'Claude Fable 5 (Recommended)' },
-      { id: 'claude-opus-4.8', name: t('modelClaudeOpus48') || 'Claude Opus 4.8 (Reasoning Flagship)' },
-      { id: 'claude-sonnet-4.6', name: t('modelClaudeSonnet46') || 'Claude Sonnet 4.6' },
-      { id: 'claude-haiku-4.5', name: t('modelClaudeHaiku45') || 'Claude Haiku 4.5' }
+      { id: 'claude-opus-4-8', name: t('modelClaudeOpus48') || 'Claude Opus 4.8 (Reasoning Flagship)' },
+      { id: 'claude-sonnet-5', name: t('modelClaudeSonnet5') || 'Claude Sonnet 5' },
+      { id: 'claude-haiku-4-5', name: t('modelClaudeHaiku45') || 'Claude Haiku 4.5' }
     ],
     deepseek: [
       { id: 'deepseek-chat', name: t('modelDeepSeekV3') || 'DeepSeek V3 (Chat)' },
