@@ -11,8 +11,6 @@ export class AudioManager {
     this._srcNode = null;
     this._voSrcNode = null;
     this._dest = null;
-    this._speechTimeout = null;  // Tracks pending speech setTimeout to prevent double-play
-    this._speechGen = 0;         // Generation counter: stale callbacks compare and bail
   }
 
   load(src, volume = 1) {
@@ -36,8 +34,6 @@ export class AudioManager {
     // The robotic browser SpeechSynthesis ("Google") voice has been retired. A "speech:" src only
     // exists in OLD projects generated before the neural voice was fixed — it now loads as SILENCE
     // (no voiceover) instead of speaking robotically. Regenerate the video to get real narration.
-    // speechInfo stays null, so every SpeechSynthesis code path below is unreachable.
-    this.speechInfo = null;
     if (!src || src.startsWith('speech:')) {
       this.voEl = null;
       this.voVolume = volume;
@@ -52,16 +48,6 @@ export class AudioManager {
   }
 
   unloadVoiceOver() {
-    // Cancel any pending speech setTimeout to prevent ghost double-play
-    if (this._speechTimeout) { clearTimeout(this._speechTimeout); this._speechTimeout = null; }
-    this._speechGen++;
-    if (this.speechInfo) {
-      try {
-        window.speechSynthesis.resume();
-        window.speechSynthesis.cancel();
-      } catch {}
-      this.speechInfo = null;
-    }
     if (this.voEl) {
       try {
         this.voEl.pause();
@@ -82,7 +68,7 @@ export class AudioManager {
     }
   }
 
-  setPlaybackRate(rate, currentVoTime = null, sceneDuration = null) {
+  setPlaybackRate(rate) {
     this.playbackRate = rate;
     if (this.el) {
       try { this.el.playbackRate = rate; } catch {}
@@ -92,46 +78,6 @@ export class AudioManager {
         this.voEl.playbackRate = rate;
         this.voEl.defaultPlaybackRate = rate;
       } catch {}
-    }
-    if (this.speechInfo && currentVoTime !== null && sceneDuration !== null) {
-      try {
-        if (this._speechTimeout) { clearTimeout(this._speechTimeout); this._speechTimeout = null; }
-        this._speechGen++;
-        window.speechSynthesis.resume();
-        window.speechSynthesis.cancel();
-        
-        let textToSpeak = this.speechInfo.text;
-        if (currentVoTime > 0.5 && sceneDuration > 0) {
-          const pct = Math.min(0.9, currentVoTime / sceneDuration);
-          const charIndex = Math.floor(pct * textToSpeak.length);
-          const spaceOffset = textToSpeak.substring(charIndex).indexOf(' ');
-          if (spaceOffset >= 0) {
-            textToSpeak = textToSpeak.substring(charIndex + spaceOffset + 1);
-          } else {
-            textToSpeak = textToSpeak.substring(charIndex);
-          }
-        }
-        
-        if (textToSpeak.trim().length > 0) {
-          const gen = this._speechGen;
-          this._speechTimeout = setTimeout(() => {
-            this._speechTimeout = null;
-            if (!this.speechInfo || gen !== this._speechGen) return;
-            const utterance = new SpeechSynthesisUtterance(textToSpeak);
-            utterance.lang = this.speechInfo.lang;
-            utterance.volume = this.voVolume;
-            utterance.rate = rate;
-            if (window.speechSynthesis.getVoices) {
-              const voices = window.speechSynthesis.getVoices();
-              const voice = voices.find(v => v.lang.toLowerCase().startsWith(this.speechInfo.lang.toLowerCase()));
-              if (voice) utterance.voice = voice;
-            }
-            window.speechSynthesis.speak(utterance);
-          }, 60);
-        }
-      } catch (e) {
-        console.warn('Failed to slice/resume speech synthesis on speed change:', e);
-      }
     }
   }
 
@@ -157,70 +103,23 @@ export class AudioManager {
     }
 
     if (this.voEl) {
-      if (this.speechInfo) {
-        try {
-          // Cancel any pending speech timeout first to prevent double-play
-          if (this._speechTimeout) { clearTimeout(this._speechTimeout); this._speechTimeout = null; }
-          this._speechGen++;
-          window.speechSynthesis.resume(); // Resume first to unlock Chrome's SpeechSynthesis engine if stuck
-          window.speechSynthesis.cancel();
-          if (voOffset < 100) {
-            // Delay speaking by 60ms to let the browser cancel/clear its speech queue.
-            // This prevents Chrome/Safari from repeating or double-playing the voiceover.
-            const gen = this._speechGen;
-            this._speechTimeout = setTimeout(() => {
-              this._speechTimeout = null;
-              if (!this.speechInfo || gen !== this._speechGen) return; // Stale callback — bail
-              const utterance = new SpeechSynthesisUtterance(this.speechInfo.text);
-              utterance.lang = this.speechInfo.lang;
-              utterance.volume = this.voVolume;
-              utterance.rate = this.playbackRate;
-              
-              if (window.speechSynthesis.getVoices) {
-                const voices = window.speechSynthesis.getVoices();
-                const voice = voices.find(v => v.lang.toLowerCase().startsWith(this.speechInfo.lang.toLowerCase()));
-                if (voice) utterance.voice = voice;
-              }
-              window.speechSynthesis.speak(utterance);
-            }, 60);
-          }
-        } catch (e) {
-          console.warn('Speech synthesis playback error:', e);
-        }
-      } else {
-        try {
-          this.voEl.volume = this.voVolume;
-          this.voEl.currentTime = voOffset;
-          this.voEl.playbackRate = this.playbackRate;
-        } catch {}
-        this.voEl.play().catch(() => {});
-      }
+      try {
+        this.voEl.volume = this.voVolume;
+        this.voEl.currentTime = voOffset;
+        this.voEl.playbackRate = this.playbackRate;
+      } catch {}
+      this.voEl.play().catch(() => {});
     }
   }
 
   seek(voTime, bgTime = null) {
     if (this.el) { try { this.el.currentTime = bgTime !== null ? bgTime : voTime; } catch {} }
-    if (this.voEl && !this.speechInfo) { try { this.voEl.currentTime = voTime; } catch {} }
-    if (this.speechInfo) {
-      try {
-        window.speechSynthesis.resume();
-        window.speechSynthesis.cancel();
-      } catch {}
-    }
+    if (this.voEl) { try { this.voEl.currentTime = voTime; } catch {} }
   }
 
   stop() {
-    // Cancel any pending speech setTimeout to prevent lingering playback after stop
-    if (this._speechTimeout) { clearTimeout(this._speechTimeout); this._speechTimeout = null; }
-    this._speechGen++;
     if (this.el) { try { this.el.pause(); } catch {} }
-    if (this.voEl && !this.speechInfo && this.voEl.pause) { try { this.voEl.pause(); } catch {} }
-    if (this.speechInfo) {
-      try {
-        window.speechSynthesis.resume();
-        window.speechSynthesis.cancel();
-      } catch {}
-    }
+    if (this.voEl && this.voEl.pause) { try { this.voEl.pause(); } catch {} }
   }
 
   // For export: returns a mixed audio MediaStreamTrack routed through Web Audio
@@ -268,9 +167,6 @@ export class AudioManager {
 
   isVoiceOverPlaying() {
     if (this.voEl) {
-      if (this.speechInfo) {
-        return window.speechSynthesis.speaking;
-      }
       return !this.voEl.paused && !this.voEl.ended && this.voEl.currentTime < this.voEl.duration - 0.15;
     }
     return false;

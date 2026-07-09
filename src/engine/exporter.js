@@ -84,7 +84,7 @@ export class Exporter {
       if (nextScene.audio?.src) {
         this.audio.loadVoiceOver(nextScene.audio.src, nextScene.audio.volume ?? 1);
         // Re-connect to the export audio graph if it's an Audio element
-        if (this.audio.voEl && !(this.audio.speechInfo) && this.audio._ctx && this.audio._dest) {
+        if (this.audio.voEl && this.audio._ctx && this.audio._dest) {
           try {
             if (this.audio._voSrcNode) { try { this.audio._voSrcNode.disconnect(); } catch {} }
             this.audio._voSrcNode = this.audio._ctx.createMediaElementSource(this.audio.voEl);

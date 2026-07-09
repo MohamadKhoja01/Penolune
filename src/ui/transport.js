@@ -51,7 +51,7 @@ export function buildTransport(app) {
           onChange: (e) => {
             const val = parseFloat(e.target.value);
             app.project.playbackSpeed = val;
-            app.player.audio?.setPlaybackRate(val, app.player.time, app.player.duration()); // Update audio speed instantly in real-time
+            app.player.audio?.setPlaybackRate(val); // Update audio speed instantly in real-time
             app.player.draw();
             app.scheduleAutosave();
             app.refreshProperties?.(); // update sidebar if open
