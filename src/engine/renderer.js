@@ -136,7 +136,46 @@ export class Renderer {
     ctx.translate(-el.vb[0] / 2, -el.vb[1] / 2);
   }
 
+  // Camera keyframes for a scene. Rebuilding them every frame (filter + bounds + posAt + sort) is
+  // wasteful during export/playback, where the scene is static across thousands of frames. We cache
+  // the result keyed by a COMPLETE signature of every input the keyframes depend on, so ANY edit —
+  // dragging/scaling/rotating an element, changing its timing or zoom flag, toggling project
+  // autoZoom, switching scene, or resizing the project — changes the signature and rebuilds at once.
+  // The camera can therefore never go stale while editing (verified against the un-cached output).
   getSceneCameraKeyframes(scene, sched) {
+    const sig = this._cameraKeyframeSignature(scene, sched);
+    const cache = this._camKfCache;
+    if (cache && cache.sig === sig) return cache.kfs;
+    const kfs = this._buildSceneCameraKeyframes(scene, sched);
+    this._camKfCache = { sig, kfs };
+    return kfs;
+  }
+
+  // A cheap, complete fingerprint of everything _buildSceneCameraKeyframes reads. Mirrors its zoom
+  // filter exactly and folds in each zoom element's box, timing and motion path, plus the project
+  // framing/autoZoom, scene identity and scene duration. Any change here => a new signature.
+  _cameraKeyframeSignature(scene, sched) {
+    const W = this.project?.width || 1920;
+    const H = this.project?.height || 1080;
+    const az = this.project?.autoZoom ? 1 : 0;
+    let sig = `${W}x${H}|${az}|${scene?.id || ''}|${(sched.duration || 0).toFixed(4)}`;
+    for (const el of (scene?.elements || [])) {
+      const s = sched.map.get(el.id);
+      if (!s) continue;
+      const isAlways = el.zoomOnDraw === 'always';
+      const isProj = el.zoomOnDraw === 'default' || el.zoomOnDraw === undefined;
+      if (!(isAlways || (isProj && this.project?.autoZoom))) continue; // same filter as the builder
+      const b = el.bounds();
+      const mo = (el.motion && el.motion.on)
+        ? (el.motion.points || []).map((p) => `${p.x},${p.y},${p.start},${p.end}`).join('~')
+        : '';
+      sig += `#${el.id},${el.zoomOnDraw || ''},${(s.drawStart ?? s.start).toFixed(3)},${s.drawEnd.toFixed(3)},`
+           + `${b.x.toFixed(2)},${b.y.toFixed(2)},${b.w.toFixed(2)},${b.h.toFixed(2)},${el.x.toFixed(2)},${el.y.toFixed(2)},${mo}`;
+    }
+    return sig;
+  }
+
+  _buildSceneCameraKeyframes(scene, sched) {
     const W = this.project?.width || 1920;
     const H = this.project?.height || 1080;
     const defaultCX = W / 2;
