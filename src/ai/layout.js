@@ -12,15 +12,9 @@ const BASE_H = 1080;
 // These are recomputed every applySceneLayout call based on actual resolution
 let RES = 1.0;            // Resolution scale factor (1.0 = 1920×1080)
 let MARGIN = 60;
-let ICON_TARGET = 900;
-let MAX_ICON_PX = 1400;
-let MAX_TEXT_W = 900;
-let MIN_ICON_GAP = 60;
-let MIN_TEXT_GAP = 40;
-let MIN_MIXED_GAP = 50;
+let ICON_TARGET = 900;   // baseline rendered icon size (read by the column/text placers)
+let MAX_TEXT_W = 900;    // hard cap on body-text width (read by getRenderedSize)
 let OVERLAP_PADDING = 15;
-
-let lastPatternIdx = -1;
 
 export function applySceneLayout(scene, dir = 'ltr', W = 1920, H = 1080) {
   const elements = scene.elements || [];
@@ -30,15 +24,8 @@ export function applySceneLayout(scene, dir = 'ltr', W = 1920, H = 1080) {
   RES = Math.min(W / BASE_W, H / BASE_H);
   MARGIN = Math.round(60 * RES);
   ICON_TARGET = Math.round(900 * RES);
-  MAX_ICON_PX = Math.round(1400 * RES);
   MAX_TEXT_W = Math.round(1000 * RES);
-  MIN_ICON_GAP = Math.round(60 * RES);
-  MIN_TEXT_GAP = Math.round(40 * RES);
-  MIN_MIXED_GAP = Math.round(50 * RES);
   OVERLAP_PADDING = Math.round(55 * RES); // Enforce a spacious 55px gap between all elements
-
-  const scaleX = (x) => Math.round((x / 1920) * W);
-  const scaleY = (y) => Math.round((y / 1080) * H);
 
   // 1. Separate the main title from other elements
   const titleEl = elements.find(el => el.kind === 'title' || el.type === 'text' && el.fontSize >= 80);
@@ -177,24 +164,6 @@ function normalizeIconSizes(elements) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// ENFORCE MAXIMUM SIZES: no element may exceed hard pixel caps
-// ─────────────────────────────────────────────────────────────
-function enforceMaxSizes(elements) {
-  for (const el of elements) {
-    const size = getRenderedSize(el);
-
-    if (el.type === 'text') {
-      // Shrink text if too wide
-      if (size.w > MAX_TEXT_W && el.fontSize) {
-        const ratio = MAX_TEXT_W / size.w;
-        el.fontSize = Math.max(24, Math.round(el.fontSize * ratio));
-      }
-    }
-    // No icon size cap — let elements be large and fill the screen
-  }
-}
-
-// ─────────────────────────────────────────────────────────────
 // PIXEL SIZE: calculate actual rendered size of an element
 // ─────────────────────────────────────────────────────────────
 function getRenderedSize(el) {
@@ -253,32 +222,6 @@ function overlapDepth(a, b, padding = OVERLAP_PADDING) {
     x: Math.max(0, overlapX),
     y: Math.max(0, overlapY)
   };
-}
-
-// ─────────────────────────────────────────────────────────────
-// SPLIT: icons on one side, text on the other
-// ─────────────────────────────────────────────────────────────
-function layoutSplit(elements, rtl, areaX, areaY, areaW, areaH, W, swapSide = false) {
-  const icons = elements.filter(el => el.kind === 'icon' || el.type === 'image' || el.type === 'shape');
-  const texts = elements.filter(el => !icons.includes(el));
-
-  texts.forEach(el => { if (el.type === 'text') el.text = wrapText(el.text, 30); });
-
-  if (icons.length > 0) {
-    // Moderate gap between icon zone and text zone to maximize column sizes
-    const gapBetweenZones = areaW * 0.08;
-    const iconZoneW = areaW * 0.44;
-    const textZoneW = areaW * 0.44;
-
-    const effectiveRtl = swapSide ? !rtl : rtl;
-    const iconZoneX = effectiveRtl ? areaX + textZoneW + gapBetweenZones : areaX;
-    const textZoneX = effectiveRtl ? areaX : areaX + iconZoneW + gapBetweenZones;
-
-    placeIconsInGrid(icons, iconZoneX, areaY, iconZoneW, areaH);
-    placeTextsSpaced(texts, textZoneX, areaY, textZoneW, areaH);
-  } else {
-    placeTextsSpaced(texts, areaX + areaW * 0.15, areaY, areaW * 0.7, areaH);
-  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -414,132 +357,6 @@ function layoutCentral(elements, areaX, areaY, areaW, areaH, W, H) {
       }
     });
   }
-}
-
-// ─────────────────────────────────────────────────────────────
-// PLACEMENT: Icons in a strict non-overlapping grid
-// Cell-based: each icon gets its own cell, GUARANTEED no overlap
-// ─────────────────────────────────────────────────────────────
-function placeIconsInGrid(icons, zoneX, zoneY, zoneW, zoneH) {
-  const count = icons.length;
-  if (count === 0) return;
-
-  // Determine grid: rows × cols that fit in the zone
-  // Support up to 3 columns for denser scenes
-  let cols, rows;
-  if (count === 1) {
-    cols = 1; rows = 1;
-  } else if (count === 2) {
-    cols = 1; rows = 2;
-  } else if (count === 3) {
-    cols = 1; rows = 3;
-  } else if (count <= 4) {
-    cols = 2; rows = 2;
-  } else if (count <= 6) {
-    cols = 2; rows = Math.ceil(count / 2);
-  } else {
-    // 7+ icons: use 3 columns for better distribution
-    cols = 3; rows = Math.ceil(count / 3);
-  }
-
-  // Scale icons — large enough to be visible, cell constraint prevents overlap
-  const scaleFactor = count === 1 ? 4.0
-    : count === 2 ? 3.2
-    : count <= 4 ? 2.5
-    : count <= 6 ? 2.0
-    : count <= 8 ? 1.6
-    : 1.3;
-
-  const cellW = zoneW / cols;
-  const cellH = zoneH / rows;
-
-  // Add slight random jitter to avoid a rigid grid look
-  // (keeps elements within their cell, no overlap)
-  const jitterX = cellW * 0.08;
-  const jitterY = cellH * 0.08;
-
-  // Each icon is placed at the CENTER of its cell — guaranteed no overlap
-  // because cell dimensions > icon rendered size
-  icons.forEach((el, index) => {
-    const col = index % cols;
-    const row = Math.floor(index / cols);
-
-    // Deterministic pseudo-random jitter based on index
-    const seed = ((index * 7 + 13) % 17) / 17; // 0..1
-    const seed2 = ((index * 11 + 3) % 19) / 19; // 0..1
-    const offsetX = (seed - 0.5) * jitterX * 2;
-    const offsetY = (seed2 - 0.5) * jitterY * 2;
-
-    // Center each icon in its grid cell + jitter
-    el.x = Math.round(zoneX + col * cellW + cellW / 2 + offsetX);
-    el.y = Math.round(zoneY + row * cellH + cellH / 2 + offsetY);
-
-    // For odd count in last row, center it
-    if (index === count - 1 && count % cols !== 0) {
-      el.x = Math.round(zoneX + zoneW / 2 + offsetX);
-    }
-
-    applyIconScale(el, scaleFactor);
-
-    // STRICT: verify icon fits in its cell, shrink if not
-    const size = getRenderedSize(el);
-    const maxAllowedW = cellW * 0.95; // icon can fill up to 95% of cell
-    const maxAllowedH = cellH * 0.95;
-    if (size.w > maxAllowedW || size.h > maxAllowedH) {
-      const shrink = Math.min(maxAllowedW / size.w, maxAllowedH / size.h);
-      el.scale = (el.scale || 1) * shrink;
-    }
-  });
-}
-
-// ─────────────────────────────────────────────────────────────
-// PLACEMENT: Texts with strict vertical spacing
-// ─────────────────────────────────────────────────────────────
-function placeTextsSpaced(texts, zoneX, zoneY, zoneW, zoneH) {
-  const count = texts.length;
-  if (count === 0) return;
-
-  const textCenterX = zoneX + zoneW / 2;
-
-  // Distribute evenly across the zone height with extra padding
-  const totalSlots = count + 2; // extra padding above and below
-  const slotH = zoneH / totalSlots;
-
-  texts.forEach((el, index) => {
-    el.x = Math.round(textCenterX);
-    el.y = Math.round(zoneY + slotH * (index + 1.5));
-
-    let scaleFactor = 1.0;
-    if (count >= 5) scaleFactor = 2.0;
-    else if (count >= 4) scaleFactor = 2.5;
-    else if (count === 3) scaleFactor = 2.8;
-    else if (count === 2) scaleFactor = 3.2;
-
-    if (el.type !== 'text') {
-      if (el.vb && el.vb[0] > 0) {
-        const norm = ICON_TARGET / Math.max(el.vb[0], el.vb[1]);
-        el.scale = scaleFactor * norm;
-      } else {
-        el.scale = scaleFactor;
-      }
-    } else {
-      el.scale = 1.0;
-      if (el.fontSize) {
-        el.fontSize = Math.max(26, Math.round(el.fontSize * scaleFactor));
-      }
-    }
-
-    // STRICT: verify text fits in its slot
-    const size = getRenderedSize(el);
-    if (size.h > slotH * 0.80) {
-      const shrink = (slotH * 0.80) / size.h;
-      if (el.type === 'text' && el.fontSize) {
-        el.fontSize = Math.max(22, Math.round(el.fontSize * shrink));
-      } else {
-        el.scale = (el.scale || 1) * shrink;
-      }
-    }
-  });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -729,43 +546,6 @@ function strictResolveOverlaps(elements, areaX, areaY, areaW, areaH) {
 
     if (!anyMoved) break;
   }
-}
-
-// ─────────────────────────────────────────────────────────────
-// EMERGENCY GRID: force all elements into a non-overlapping grid
-// This is the absolute last resort — guarantees no overlap
-// ─────────────────────────────────────────────────────────────
-function forceGridLayout(elements, areaX, areaY, areaW, areaH) {
-  const count = elements.length;
-  if (count === 0) return;
-
-  // Calculate optimal grid dimensions
-  const cols = Math.ceil(Math.sqrt(count * (areaW / areaH)));
-  const rows = Math.ceil(count / cols);
-
-  const cellW = areaW / cols;
-  const cellH = areaH / rows;
-
-  elements.forEach((el, index) => {
-    const col = index % cols;
-    const row = Math.floor(index / cols);
-
-    el.x = Math.round(areaX + col * cellW + cellW / 2);
-    el.y = Math.round(areaY + row * cellH + cellH / 2);
-
-    // Shrink to fit cell with generous margin
-    const size = getRenderedSize(el);
-    const maxW = cellW * 0.65;
-    const maxH = cellH * 0.65;
-    if (size.w > maxW || size.h > maxH) {
-      const shrink = Math.min(maxW / Math.max(1, size.w), maxH / Math.max(1, size.h));
-      if (el.type === 'text' && el.fontSize) {
-        el.fontSize = Math.max(18, Math.round(el.fontSize * shrink));
-      } else {
-        el.scale = (el.scale || 1) * shrink;
-      }
-    }
-  });
 }
 
 // ─────────────────────────────────────────────────────────────
