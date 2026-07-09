@@ -20,7 +20,7 @@ multiple scenes, music, and video export — no server, no external service.
 ![Whiteboard Animation](https://img.shields.io/badge/whiteboard-animation-4f8cff)
 ![Vite](https://img.shields.io/badge/Vite-5.x-646cff?logo=vite&logoColor=white)
 ![Vanilla JS](https://img.shields.io/badge/Vanilla-JS-f7df1e?logo=javascript&logoColor=black)
-![License: MIT](https://img.shields.io/badge/License-MIT-green)
+![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red)
 
 **🌍 English** · [العربية](README.ar.md) · [Türkçe](README.tr.md)
 
@@ -266,4 +266,7 @@ Penolune/
 
 ## 📄 License
 
-This project is licensed under the [MIT](LICENSE) License.
+**Proprietary — © 2026 Mohamad Khoja. All rights reserved.** This repository is
+published for reference only; no permission is granted to use, copy, modify,
+distribute, or host it. See [LICENSE](LICENSE). Third-party components remain
+under their own licenses — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

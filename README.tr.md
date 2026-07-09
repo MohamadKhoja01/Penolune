@@ -20,7 +20,7 @@ Bir el; SVG çizimleri, metinleri ve görselleri beyaz bir tahtaya kademeli olar
 ![Whiteboard Animation](https://img.shields.io/badge/whiteboard-animation-4f8cff)
 ![Vite](https://img.shields.io/badge/Vite-5.x-646cff?logo=vite&logoColor=white)
 ![Vanilla JS](https://img.shields.io/badge/Vanilla-JS-f7df1e?logo=javascript&logoColor=black)
-![License: MIT](https://img.shields.io/badge/License-MIT-green)
+![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red)
 
 [English](README.md) · [العربية](README.ar.md) · **🌍 Türkçe**
 
@@ -263,4 +263,4 @@ Penolune/
 
 ## 📄 Lisans
 
-Bu proje [MIT](LICENSE) lisansı altında lisanslanmıştır.
+**Tescilli — © 2026 Mohamad Khoja. Tüm hakları saklıdır.** Bu depo yalnızca referans amacıyla yayınlanmıştır; kullanma, kopyalama, değiştirme, dağıtma veya barındırma izni verilmez. Bkz. [LICENSE](LICENSE). Üçüncü taraf bileşenleri kendi lisansları altındadır — bkz. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

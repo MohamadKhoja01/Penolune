@@ -1,21 +1,36 @@
-MIT License
+Penolune — Proprietary Software License
+Copyright (c) 2026 Mohamad Khoja. All rights reserved.
 
-Copyright (c) 2026 Mohamad Khoja
+This software, including its source code, design, assets, and documentation
+(the "Software"), is the exclusive property of Mohamad Khoja (the "Owner").
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+NO LICENSE OR PERMISSION IS GRANTED. Except where required by mandatory
+applicable law, no person or entity may, without the Owner's prior explicit
+written permission:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+  - use, run, or execute the Software;
+  - copy, reproduce, or store the Software in whole or in part;
+  - modify, adapt, translate, or create derivative works of the Software;
+  - merge, incorporate, or bundle the Software into any other work;
+  - publish, distribute, sublicense, rent, lease, or sell the Software;
+  - host, deploy, or operate the Software as a service (SaaS) or otherwise
+    make it available to third parties over a network.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Viewing this repository does not grant any of the rights above. Unauthorized
+use, reproduction, distribution, or hosting is strictly prohibited and may
+result in civil and/or criminal liability.
+
+THIRD-PARTY COMPONENTS: This Software incorporates third-party open-source
+components that remain governed by their own separate licenses, listed in
+THIRD-PARTY-NOTICES.md. This proprietary license applies ONLY to the original
+work authored by the Owner, and does not extend to, restrict, or relicense
+those third-party components.
+
+NO WARRANTY: THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE OWNER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For licensing inquiries, contact the Owner.

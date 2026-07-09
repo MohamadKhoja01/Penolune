@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "Penolune — a complete whiteboard-style animation studio in the browser",
   "type": "module",
-  "license": "MIT",
+  "private": true,
+  "license": "UNLICENSED",
   "author": "Mohamad Khoja",
   "keywords": [
     "whiteboard",
