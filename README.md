@@ -258,8 +258,9 @@ Penolune/
   `localStorage.tts_endpoint`.
 - Projects are auto-saved in **IndexedDB** (multiple projects + rolling backups) and can be
   exported/imported as JSON.
-- No server or internet needed after load for the editor itself (the online icon library, AI Director,
-  and the handwriting engine's font do use the network).
+- No server or internet needed after load for the editor itself — the real-handwriting engine
+  (opentype.js + HarfBuzz + the Cairo font) is fully bundled and runs offline. Only the online icon
+  library and the AI Director use the network (plus the UI's Cairo webfont from Google Fonts).
 
 ---
 

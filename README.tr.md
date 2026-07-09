@@ -257,7 +257,7 @@ Penolune/
   üretim sunucusu (`server/standalone.mjs`) tarafından sunulur; statik bir dağıtım `localStorage.tts_endpoint`
   ile herhangi birine yönlendirilebilir.
 - Projeler **IndexedDB**'de otomatik kaydedilir (çoklu proje + düzenli yedekler) ve JSON olarak içe/dışa aktarılabilir.
-- Editörün kendisi yükleme sonrası sunucu veya internet gerektirmez (ancak çevrimiçi ikon kütüphanesi, AI Yönetmeni ve el yazısı motorunun fontu ağı kullanır).
+- Editörün kendisi yükleme sonrası sunucu veya internet gerektirmez — gerçek el yazısı motoru (opentype.js + HarfBuzz + Cairo fontu) tamamen paketlenmiştir ve çevrimdışı çalışır. Yalnızca çevrimiçi ikon kütüphanesi ve AI Yönetmeni ağı kullanır (ayrıca arayüzün Cairo web fontu Google Fonts’tan gelir).
 
 ---
 

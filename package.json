@@ -27,7 +27,9 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
+    "harfbuzzjs": "^0.3.6",
     "mp4-muxer": "^5.2.2",
+    "opentype.js": "^1.3.4",
     "webm-muxer": "^5.1.4"
   }
 }

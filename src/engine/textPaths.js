@@ -3,34 +3,28 @@
 // shape like a person writing, instead of revealing pre-printed text.
 //
 // Pipeline: HarfBuzz (shaping + bidi) → glyph ids + positions → opentype.js glyph paths.
+//
+// opentype.js, HarfBuzz (js + wasm), and the Cairo font are all BUNDLED (npm + vendored asset)
+// rather than pulled from a CDN at runtime, so the handwriting engine works offline and can't be
+// broken by a CDN reshuffle (the font previously came from a fragile GitHub-raw URL).
+import * as opentype from 'opentype.js';
+import createHbjs from 'harfbuzzjs/hbjs.js';
+import hbwasmUrl from 'harfbuzzjs/hb.wasm?url';
 
-const OPENTYPE_URL = 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js';
-const HBJS_URL = 'https://cdn.jsdelivr.net/npm/harfbuzzjs@0.3.6/hbjs.js';
-const HBWASM_URL = 'https://cdn.jsdelivr.net/npm/harfbuzzjs@0.3.6/hb.wasm';
-// Cairo covers Arabic + Latin and matches the UI font.
-const FONT_URL = 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/cairo/Cairo%5Bslnt,wght%5D.ttf';
+// Cairo covers Arabic + Latin and matches the UI font. Served from public/fonts (dist root).
+const FONT_URL = '/fonts/Cairo.ttf';
 
 let _ready = null;
 let otf = null, hb = null, hbfont = null, upm = 1000;
 
-function loadScript(src) {
-  return new Promise((res, rej) => {
-    if ([...document.scripts].some((s) => s.src === src)) return res();
-    const s = document.createElement('script');
-    s.src = src; s.onload = res; s.onerror = () => rej(new Error('load ' + src));
-    document.head.appendChild(s);
-  });
-}
-
 export function ensureTextEngine() {
   if (_ready) return _ready;
   _ready = (async () => {
-    await Promise.all([loadScript(OPENTYPE_URL), loadScript(HBJS_URL)]);
     const fontBuf = await (await fetch(FONT_URL)).arrayBuffer();
-    otf = window.opentype.parse(fontBuf);
+    otf = opentype.parse(fontBuf);
     upm = otf.unitsPerEm || 1000;
-    const wasm = await WebAssembly.instantiate(await (await fetch(HBWASM_URL)).arrayBuffer());
-    hb = window.hbjs(wasm.instance);
+    const wasm = await WebAssembly.instantiate(await (await fetch(hbwasmUrl)).arrayBuffer());
+    hb = createHbjs(wasm.instance);
     const face = hb.createFace(hb.createBlob(new Uint8Array(fontBuf)), 0);
     hbfont = hb.createFont(face);
     hbfont.setScale(upm, upm);
