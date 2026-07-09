@@ -60,8 +60,10 @@ multiple scenes, music, and video export — no server, no external service.
 - 🎞️ **Timeline & multiple scenes** — arrange the draw order and control timing per element.
 - 📐 **Resolution presets** — 16:9 Full HD (1920×1080, default) and HD, square, and vertical formats.
 - 🎵 **Audio** — add music or voice-over synced with the video.
-- 🎥 **Export** — WebM video, PNG frame, or JSON project file.
-- 💾 **Auto-save** — the project is stored in **IndexedDB** (primary storage for practically unlimited space) with a **LocalStorage** backup, and can be imported/exported as JSON.
+- 🎥 **Export** — **MP4** (H.264 + AAC) or **WebM** video encoded *faster than real time* via WebCodecs (with a real-time MediaRecorder fallback), plus PNG frame and JSON project file.
+- 🗂️ **Multiple projects** — a "My Projects" gallery to create, open, rename, duplicate, and delete any number of projects, each auto-saved separately.
+- 💾 **Auto-save & backups** — every project is stored in **IndexedDB** (practically unlimited space), with rolling 5-minute snapshots you can roll back to, and can be imported/exported as JSON.
+- 🎬 **Two studios** — a **Whiteboard** studio (the hand draws each element) and a **Motion Graphics** studio (elements enter/exit with keyframable animations, no hand).
 - 🚫 **Serverless** — runs entirely in the browser, no internet needed after load (except the Cairo font).
 - 🤖 **AI Director** — describe your video idea in natural language and the AI generates a complete multi-scene whiteboard video with icons, text, voiceover, and camera zoom — supports Gemini, OpenAI, Claude, DeepSeek, and custom endpoints.
 
@@ -129,6 +131,12 @@ npm run preview  # preview the production build
 | Delete / Backspace | Delete selected element |
 | Ctrl/Cmd + S | Save |
 | Ctrl/Cmd + D | Duplicate element |
+| Ctrl/Cmd + Z | Undo |
+| Ctrl/Cmd + Shift + Z (or Ctrl + Y) | Redo |
+| Ctrl/Cmd + C / V | Copy / paste element (across scenes) |
+| Arrow keys | Nudge selected element (Shift = larger step) |
+| + / − | Resize selected element |
+| Escape | Deselect |
 
 ---
 
@@ -241,10 +249,17 @@ Penolune/
 
 ## 📝 Technical Notes
 
-- Export records in **real time** (WebM via `MediaRecorder` + `canvas.captureStream`) for audio sync;
-  keep the tab in the foreground while exporting.
-- The project is auto-saved in `localStorage` and can be exported/imported as a JSON file.
-- No server or internet needed after load (except the Cairo font from Google Fonts).
+- Export encodes **faster than real time** via WebCodecs (`VideoEncoder`/`AudioEncoder`) — a
+  5-minute video finishes in well under a minute, with audio mixed offline so narration and music
+  stay in sync. Where WebCodecs isn't available it falls back to a real-time `MediaRecorder` recording
+  (WebM only); keep the tab in the foreground in that case.
+- Neural voice-over (Microsoft Edge, free, no key) is served by the dev server and by the standalone
+  production server (`server/standalone.mjs`); a static deploy can point at either via
+  `localStorage.tts_endpoint`.
+- Projects are auto-saved in **IndexedDB** (multiple projects + rolling backups) and can be
+  exported/imported as JSON.
+- No server or internet needed after load for the editor itself (the online icon library, AI Director,
+  and the handwriting engine's font do use the network).
 
 ---
 

@@ -60,7 +60,9 @@ Bir el; SVG çizimleri, metinleri ve görselleri beyaz bir tahtaya kademeli olar
 - 🎞️ **Zaman çizelgesi ve çoklu sahneler** — çizim sırasını düzenle ve her öğenin zamanlamasını kontrol et.
 - 📐 **Hazır çözünürlükler** — 16:9 Full HD (1920×1080, varsayılan) ve HD, kare ve dikey formatlar.
 - 🎵 **Ses** — videoyla senkronize müzik veya seslendirme ekle.
-- 🎥 **Dışa aktarma** — WebM video, PNG kare veya JSON proje dosyası.
+- 🎥 **Dışa aktarma** — WebCodecs ile *gerçek zamandan hızlı* kodlanan **MP4** (H.264 + AAC) veya **WebM** video (gerçek zamanlı MediaRecorder yedeğiyle), ayrıca PNG kare ve JSON proje dosyası.
+- 🗂️ **Çoklu proje** — istediğiniz kadar projeyi oluşturup açabileceğiniz, yeniden adlandırıp çoğaltabileceğiniz ve silebileceğiniz bir "Projelerim" galerisi; her biri ayrı otomatik kaydedilir.
+- 🎬 **İki stüdyo** — **Beyaz Tahta** stüdyosu (el her öğeyi çizer) ve **Motion Graphics** stüdyosu (öğeler el olmadan keyframe animasyonlarıyla girer/çıkar).
 - 💾 **Otomatik kaydetme** — proje birincil olarak neredeyse sınırsız alan sunan **IndexedDB** veritabanında saklanır (ve yedek olarak **LocalStorage** kullanılır) ve JSON olarak içe/dışa aktarılabilir.
 - 🚫 **Sunucusuz** — tamamen tarayıcıda çalışır, yükleme sonrası internet gerekmez (Cairo fontu hariç).
 - 🤖 **Yapay Zeka Yönetmeni (AI Director)** — video fikrinizi doğal dilde anlatın, yapay zeka ikonlar, metin, seslendirme ve kamera yakınlaştırması ile eksiksiz çok sahneli bir beyaz tahta videosu üretsin — Gemini, OpenAI, Claude, DeepSeek ve özel uç noktaları destekler.
@@ -129,6 +131,12 @@ npm run preview  # üretim derlemesini önizle
 | Delete / Backspace | Seçili öğeyi sil |
 | Ctrl/Cmd + S | Kaydet |
 | Ctrl/Cmd + D | Öğeyi çoğalt |
+| Ctrl/Cmd + Z | Geri al |
+| Ctrl/Cmd + Shift + Z (veya Ctrl + Y) | Yinele |
+| Ctrl/Cmd + C / V | Öğeyi kopyala / yapıştır (sahneler arası) |
+| Ok tuşları | Seçili öğeyi ittir (Shift = daha büyük adım) |
+| + / − | Seçili öğeyi yeniden boyutlandır |
+| Escape | Seçimi kaldır |
 
 ---
 
@@ -241,10 +249,15 @@ Penolune/
 
 ## 📝 Teknik Notlar
 
-- Dışa aktarma **gerçek zamanlı** kayıt yapar (WebM, `MediaRecorder` + `canvas.captureStream` ile) ses
-  senkronu için; dışa aktarırken sekmeyi ön planda tut.
-- Proje `localStorage`'da otomatik kaydedilir ve JSON dosyası olarak içe/dışa aktarılabilir.
-- Yükleme sonrası sunucu veya internet gerekmez (Google Fonts'tan Cairo fontu hariç).
+- Dışa aktarma WebCodecs ile (`VideoEncoder`/`AudioEncoder`) **gerçek zamandan hızlı** kodlar — 5
+  dakikalık bir video bir dakikanın altında biter ve ses, anlatım ve müzik senkron kalsın diye çevrimdışı
+  mikslenir. WebCodecs yoksa gerçek zamanlı `MediaRecorder` kaydına (yalnızca WebM) döner; o durumda
+  sekmeyi ön planda tut.
+- Nöral seslendirme (Microsoft Edge, ücretsiz, anahtarsız) hem geliştirme sunucusu hem de bağımsız
+  üretim sunucusu (`server/standalone.mjs`) tarafından sunulur; statik bir dağıtım `localStorage.tts_endpoint`
+  ile herhangi birine yönlendirilebilir.
+- Projeler **IndexedDB**'de otomatik kaydedilir (çoklu proje + düzenli yedekler) ve JSON olarak içe/dışa aktarılabilir.
+- Editörün kendisi yükleme sonrası sunucu veya internet gerektirmez (ancak çevrimiçi ikon kütüphanesi, AI Yönetmeni ve el yazısı motorunun fontu ağı kullanır).
 
 ---
 
