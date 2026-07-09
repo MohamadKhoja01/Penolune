@@ -359,6 +359,21 @@ const D = {
   exitTime: { en: 'Exit time', ar: 'زمن الخروج', tr: 'Çıkış süresi' },
   sec: { en: 's', ar: 'ث', tr: 's' },
 
+  // properties — keyframes (motion-graphics)
+  keyframesSection: { en: 'Keyframes', ar: 'مفاتيح الحركة', tr: 'Anahtar kareler' },
+  keyframesHint: {
+    en: 'Animate any property across time. Park the playhead, set a value, then “Add key”. Unlike Motion (path) which only moves position, keyframes animate scale, rotation, opacity and position.',
+    ar: 'حرّك أي خاصية عبر الزمن. أوقف المؤشّر عند اللحظة، اضبط القيمة، ثم «أضف مفتاحاً». على عكس «تحريك (مسار)» الذي يحرّك الموضع فقط، مفاتيح الحركة تحرّك الحجم والدوران والشفافية والموضع.',
+    tr: 'Herhangi bir özelliği zaman içinde canlandırın. Oynatma başını park edin, bir değer ayarlayın, ardından “Anahtar ekle”. Yalnızca konumu taşıyan Hareket (yol) aksine, anahtar kareler ölçek, dönüş, saydamlık ve konumu canlandırır.',
+  },
+  kfScale: { en: 'Scale', ar: 'الحجم', tr: 'Ölçek' },
+  kfOpacity: { en: 'Opacity', ar: 'الشفافية', tr: 'Saydamlık' },
+  kfRotation: { en: 'Rotation', ar: 'الدوران', tr: 'Dönüş' },
+  kfAddKey: { en: 'Add key', ar: 'أضف مفتاحاً', tr: 'Anahtar ekle' },
+  kfTime: { en: 'Time', ar: 'الزمن', tr: 'Zaman' },
+  kfValue: { en: 'Value', ar: 'القيمة', tr: 'Değer' },
+  kfNoKeys: { en: 'No keys yet', ar: 'لا مفاتيح بعد', tr: 'Henüz anahtar yok' },
+
   // properties — motion
   motionSection: { en: 'Motion (path)', ar: 'تحريك (مسار)', tr: 'Hareket (yol)' },
   moveElement: { en: 'Move element', ar: 'تحريك العنصر', tr: 'Öğeyi taşı' },

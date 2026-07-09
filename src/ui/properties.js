@@ -2,6 +2,7 @@ import { h, icon, toast, modal, section } from './components.js';
 import { t, getLang } from './i18n.js';
 import { ONLINE_HANDS, handIconUrl, DEFAULT_HAND } from '../data/hand.js';
 import { searchIcons, iconUrl } from '../data/online.js';
+import { sampleTrack } from '../engine/anim.js';
 
 const SWATCHES = ['#ffffff', '#1f2933', '#ff5d6c', '#4f8cff', '#38d39f', '#ffb454', '#7c5cff', '#ff7ac6', '#000000', '#e63946', '#2a9d8f'];
 const FONTS = ['Cairo', 'Tahoma', 'Georgia', 'Impact', 'Comic Sans MS', 'Courier New'];
@@ -175,6 +176,73 @@ export function buildProperties(app) {
       ], (v) => u({ speedMultiplier: parseFloat(v) }, { rebuild: true })),
     ];
     panel.appendChild(section(t('animTiming'), timingItems, { key: 'el-anim', defaultOpen: false }));
+
+    // Keyframes (motion-graphics mode only) — full per-property control across scene time.
+    // Each animatable property (scale/opacity/rotation/x/y) owns a track of { t, v, ease } keys
+    // stored in el.tracks and sampled by engine/anim.js. Distinct from the Motion PATH below,
+    // which only moves position: keyframes drive EVERY transform property. Whiteboard mode never
+    // shows this and keeps el.tracks === null, so its fast paths are untouched.
+    if (motion) {
+      const nowKf = +(+app.player.time).toFixed(2);
+      const tracks = el.tracks || {};
+      const KF_PROPS = [
+        { key: 'scale',    label: t('kfScale'),    def: () => el.scale ?? 1,   step: 0.05, dec: 2 },
+        { key: 'opacity',  label: t('kfOpacity'),  def: () => el.opacity ?? 1, step: 0.05, dec: 2 },
+        { key: 'rotation', label: t('kfRotation'), def: () => el.rotation ?? 0, step: 1,   dec: 1 },
+        { key: 'x',        label: 'X',             def: () => el.x ?? 0,       step: 1,    dec: 0 },
+        { key: 'y',        label: 'Y',             def: () => el.y ?? 0,       step: 1,    dec: 0 },
+      ];
+      // Rebuild a fresh, deep-copied tracks object from the current one, let the caller mutate it,
+      // then prune empty tracks. If nothing is left we write null so whiteboard fast paths (and
+      // sampleTransform's early return) stay valid rather than seeing an empty {}.
+      const writeTracks = (mut) => {
+        const next = {};
+        for (const p of KF_PROPS) {
+          next[p.key] = Array.isArray(tracks[p.key]) ? tracks[p.key].map((k) => ({ ...k })) : [];
+        }
+        mut(next);
+        for (const k of Object.keys(next)) {
+          if (!next[k] || !next[k].length) delete next[k];
+          else next[k].sort((a, b) => a.t - b.t);
+        }
+        u({ tracks: Object.keys(next).length ? next : null }, { rebuild: true });
+      };
+
+      const kfItems = [h('div', { class: 'field', style: { fontSize: '11px', color: 'var(--text-dim)', lineHeight: '1.7', marginBottom: '6px' } }, t('keyframesHint'))];
+
+      for (const p of KF_PROPS) {
+        const raw = Array.isArray(tracks[p.key]) ? tracks[p.key] : [];
+        // Keep the original index alongside each key so edits map back to the exact entry even
+        // after we sort for display (writeTracks copies in original order, preserving indices).
+        const rows = raw.map((k, idx) => ({ k, idx })).sort((a, b) => a.k.t - b.k.t);
+
+        kfItems.push(h('div', { class: 'field', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' } },
+          h('span', { style: { fontWeight: '700', fontSize: '12px' } }, p.label + (rows.length ? ` · ${rows.length}` : '')),
+          h('button', { class: 'btn small', title: t('kfAddKey'), onClick: () => writeTracks((next) => {
+            const arr = next[p.key];
+            // Default the new key's value to whatever the property shows at the playhead right now
+            // (sampled from existing keys, or the element's static value) so adding a key never jumps.
+            const val = +(+sampleTrack(arr, nowKf, p.def())).toFixed(p.dec);
+            const hit = arr.find((k) => Math.abs(k.t - nowKf) < 0.02);
+            if (hit) hit.v = val; else arr.push({ t: nowKf, v: val, ease: 'easeInOut' });
+          }) }, icon('plus', 13), ` ${nowKf.toFixed(2)}${t('sec')}`)
+        ));
+
+        if (!rows.length) {
+          kfItems.push(h('div', { class: 'field', style: { fontSize: '11px', color: 'var(--text-dim)', opacity: '0.7' } }, t('kfNoKeys')));
+          continue;
+        }
+        rows.forEach(({ k: kfr, idx }) => {
+          kfItems.push(h('div', { class: 'field row', style: { display: 'flex', gap: '6px', alignItems: 'flex-end' } },
+            number(t('kfTime'), +(+kfr.t).toFixed(2), (v) => writeTracks((next) => { next[p.key][idx].t = Math.max(0, v); }), 0.05),
+            number(t('kfValue'), +(+kfr.v).toFixed(p.dec), (v) => writeTracks((next) => { next[p.key][idx].v = v; }), p.step),
+            select('', kfr.ease || 'easeInOut', easeOpts, (v) => writeTracks((next) => { next[p.key][idx].ease = v; })),
+            h('button', { class: 'btn small danger', title: t('delete'), onClick: () => writeTracks((next) => { next[p.key].splice(idx, 1); }) }, icon('trash', 13)),
+          ));
+        });
+      }
+      panel.appendChild(section(t('keyframesSection'), kfItems, { key: 'el-keyframes', defaultOpen: !!el.tracks }));
+    }
 
     // Motion path — you set, in absolute scene seconds, exactly WHEN each leg of the journey
     // starts and ends. Independent of the draw timing, so it's fully under your control.
