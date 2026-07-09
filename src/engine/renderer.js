@@ -412,6 +412,67 @@ export class Renderer {
     return handPoint;
   }
 
+  // A reusable offscreen canvas of the given size (one per slot, recreated only when the size
+  // changes). Used to render two scenes independently for a cross-scene transition.
+  _offscreen(slot, W, H) {
+    const key = `_off${slot}`;
+    let c = this[key];
+    if (!c || c.width !== W || c.height !== H) {
+      c = this[key] = document.createElement('canvas');
+      c.width = W; c.height = H;
+      this[`${key}ctx`] = c.getContext('2d');
+    }
+    return { canvas: c, ctx: this[`${key}ctx`] };
+  }
+
+  // Render a scene, applying its INCOMING transition from the previous scene over its opening
+  // `transition.duration` seconds. This is purely visual: the scene's clock, schedule and audio
+  // are untouched, so the two exporters and the live player stay perfectly in sync. Outside the
+  // transition window (or with no previous scene / a hard cut) it's exactly renderFrame().
+  renderComposited(ctx, scene, t, sched, opts, prevScene, prevSched) {
+    const tr = scene && scene.transition;
+    const type = tr && tr.type;
+    const dur = (type && type !== 'none' && prevScene)
+      ? Math.min(Math.max(0.05, tr.duration || 0.5), sched.duration)
+      : 0;
+    if (!dur || t >= dur) { this.renderFrame(ctx, scene, t, sched, opts); return; }
+
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const prog = clamp(t / dur, 0, 1); // 0 at the cut → 1 when fully arrived
+    const prev = this._offscreen('A', W, H);
+    const cur = this._offscreen('B', W, H);
+    // Render the outgoing scene's FINAL frame (frozen) and the incoming scene at its live time.
+    // Preserve hand-continuity state so painting the prev frame doesn't perturb the main scene.
+    const savedHandTime = this._lastHandTime;
+    this.renderFrame(prev.ctx, prevScene, prevSched.duration, prevSched, opts);
+    this.renderFrame(cur.ctx, scene, t, sched, opts);
+    this._lastHandTime = savedHandTime;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (type === 'slide') {
+      // New scene slides in from the right, pushing the old one out to the left.
+      ctx.drawImage(prev.canvas, -Math.round(prog * W), 0);
+      ctx.drawImage(cur.canvas, Math.round((1 - prog) * W), 0);
+    } else if (type === 'wipe') {
+      // New scene is revealed left-to-right over the old one.
+      ctx.drawImage(prev.canvas, 0, 0);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, Math.round(prog * W), H);
+      ctx.clip();
+      ctx.drawImage(cur.canvas, 0, 0);
+      ctx.restore();
+    } else {
+      // fade (default): cross-dissolve the old frame into the new one.
+      ctx.globalAlpha = 1;
+      ctx.drawImage(prev.canvas, 0, 0);
+      ctx.globalAlpha = prog;
+      ctx.drawImage(cur.canvas, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+  }
+
   _drawElement(ctx, el, p, exitAlpha) {
     if (el.type === 'image') return this._drawImage(ctx, el, p, exitAlpha);
     if (el.type === 'text') return this._drawText(ctx, el, p, exitAlpha);

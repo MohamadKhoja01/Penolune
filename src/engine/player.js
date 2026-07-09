@@ -70,7 +70,17 @@ export class Player {
     const sc = this.scene;
     if (!sc) return;
     const sched = sc.schedule(this.project);
-    this.renderer.renderFrame(this.ctx, sc, this.time, sched, { playing: this.playing });
+    // Cross-scene transition: only when playing all scenes sequentially and this isn't the first
+    // scene. Editing/scrubbing a single scene renders it plainly, with no previous-scene overlay.
+    let prevScene = null, prevSched = null;
+    // Only overlay the transition during actual playback — while editing/scrubbing a scene we show
+    // it plainly so its opening frames aren't masked by the previous scene. Exports always apply it.
+    if (this.playing && this.playMode === 'all') {
+      const idx = this.project.scenes.findIndex((s) => s.id === this.activeSceneId);
+      if (idx > 0) { prevScene = this.project.scenes[idx - 1]; prevSched = prevScene.schedule(this.project); }
+    }
+    if (prevScene) this.renderer.renderComposited(this.ctx, sc, this.time, sched, { playing: this.playing }, prevScene, prevSched);
+    else this.renderer.renderFrame(this.ctx, sc, this.time, sched, { playing: this.playing });
     this.onTick && this.onTick(this.time, sched.duration, sc);
   }
 

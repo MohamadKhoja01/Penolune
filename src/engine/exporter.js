@@ -137,7 +137,11 @@ export class Exporter {
         const dur = sched.duration;
         // Hold on the final frame once visuals are done, while narration finishes.
         const renderT = Math.min(sceneElapsed, dur);
-        this.renderer.renderFrame(ctx, scene, renderT, sched, { playing: true });
+        // Cross-scene transition: composite this scene's opening over the previous scene, matching
+        // the live preview. The previous scene's clock/audio are untouched — purely a visual overlay.
+        const prev = sceneIdx > 0 ? sceneInfo[sceneIdx - 1] : null;
+        if (prev) this.renderer.renderComposited(ctx, scene, renderT, sched, { playing: true }, prev.scene, prev.sched);
+        else this.renderer.renderFrame(ctx, scene, renderT, sched, { playing: true });
 
         onProgress && onProgress(Math.min(0.999, (prefix[sceneIdx] + renderT) / totalSceneTime));
 

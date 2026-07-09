@@ -16,6 +16,10 @@ export class Scene {
     // Rendering style: 'whiteboard' = the pen draws each element on (default, unchanged);
     // 'motion' = elements appear with enter/exit animations and no hand (motion graphics).
     this.renderMode = data.renderMode || 'whiteboard';
+    // Incoming transition from the PREVIOUS scene, played over this scene's opening seconds:
+    // { type: 'none'|'fade'|'slide'|'wipe', duration }. Null/none = a hard cut (default,
+    // unchanged). Purely visual — it never shifts the timeline or the audio (see Renderer).
+    this.transition = data.transition ?? null;
   }
 
   add(el, index = -1) {
@@ -109,6 +113,7 @@ export class Scene {
       narration: this.narration,
       audio: this.audio,
       renderMode: this.renderMode,
+      transition: this.transition,
     };
   }
 }

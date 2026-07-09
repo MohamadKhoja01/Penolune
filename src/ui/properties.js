@@ -363,6 +363,35 @@ export function buildProperties(app) {
     panel.appendChild(section(t('spinSection'), spinItems, { key: 'el-spin', defaultOpen: !!el.spin?.on }));
   }
 
+  // Scene transition-in controls (type + duration). Returns an array of field nodes so the
+  // caller can spread them into the scene section.
+  function sceneTransitionControls(sc) {
+    const tr = sc.transition || { type: 'none', duration: 0.5 };
+    const type = tr.type || 'none';
+    const items = [
+      select(t('sceneTransition'), type, [
+        ['none', t('transitionNone')],
+        ['fade', t('transitionFade')],
+        ['slide', t('transitionSlide')],
+        ['wipe', t('transitionWipe')],
+      ], (v) => {
+        sc.transition = v === 'none' ? null : { type: v, duration: tr.duration || 0.5 };
+        app.player.draw();
+        app.scheduleAutosave();
+        app.refreshProperties();
+      }),
+    ];
+    if (type !== 'none') {
+      items.push(range(t('transitionDuration'), tr.duration || 0.5, 0.2, 2, 0.1, (v) => {
+        sc.transition = { type, duration: v };
+        app.player.draw();
+        app.scheduleAutosave();
+      }, t('sec')));
+      items.push(h('div', { class: 'field', style: { fontSize: '11px', color: 'var(--text-dim)', lineHeight: '1.6' } }, t('sceneTransitionHint')));
+    }
+    return items;
+  }
+
   function renderSceneProps() {
     const sc = app.scene;
     panel.appendChild(h('div', { class: 'no-sel' }, t('noSelection')));
@@ -391,6 +420,8 @@ export function buildProperties(app) {
     panel.appendChild(section(t('sceneSection'), [
       h('div', { class: 'field' }, h('label', {}, t('sceneName')),
         h('input', { type: 'text', value: sc.name, onChange: (e) => { sc.name = e.target.value; app.refreshTimeline(); app.scheduleAutosave(); } })),
+      // Scene transition-in — how this scene enters from the previous one (see Renderer.renderComposited).
+      ...sceneTransitionControls(sc),
       select(t('sceneBgType') || 'Background style', bgType, [
         ['solid', t('bgSolid') || 'Solid Color'],
         ['grid', t('bgGrid') || 'Grid Notebook'],

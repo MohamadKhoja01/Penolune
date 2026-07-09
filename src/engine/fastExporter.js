@@ -127,7 +127,12 @@ export class FastExporter {
       const si = this._sceneAt(tl, t);
       const local = t - si.start;
       const renderT = Math.min(local * tl.speed, si.sched.duration);
-      this.renderer.renderFrame(ctx, si.scene, renderT, si.sched, { playing: true });
+      // Cross-scene transition: composite this scene's opening over the previous scene, matching
+      // the live preview and realtime exporter. Audio/timeline are untouched — purely a visual overlay.
+      const prevIdx = tl.scenes.indexOf(si) - 1;
+      const prev = prevIdx >= 0 ? tl.scenes[prevIdx] : null;
+      if (prev) this.renderer.renderComposited(ctx, si.scene, renderT, si.sched, { playing: true }, prev.scene, prev.sched);
+      else this.renderer.renderFrame(ctx, si.scene, renderT, si.sched, { playing: true });
 
       const frame = new VideoFrame(canvas, { timestamp: i * frameDurUs, duration: frameDurUs });
       videoEncoder.encode(frame, { keyFrame: i % gop === 0 });

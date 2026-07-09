@@ -413,6 +413,19 @@ const D = {
   easeBack: { en: 'Overshoot', ar: 'تجاوز وارتداد', tr: 'Aşım' },
   easeBounce: { en: 'Bounce', ar: 'نطّ', tr: 'Zıplama' },
   easeSpring: { en: 'Spring', ar: 'زنبرك', tr: 'Yay' },
+
+  // scene transitions
+  sceneTransition: { en: 'Transition in', ar: 'انتقال الدخول', tr: 'Giriş geçişi' },
+  sceneTransitionHint: {
+    en: 'How this scene enters from the previous one. Plays over the scene’s opening seconds; the first scene has none.',
+    ar: 'كيف يدخل هذا المشهد من المشهد السابق. يُعرض خلال ثواني بداية المشهد؛ المشهد الأول بلا انتقال.',
+    tr: 'Bu sahnenin bir öncekinden nasıl girdiği. Sahnenin açılış saniyelerinde oynatılır; ilk sahnede yoktur.',
+  },
+  transitionNone: { en: 'Cut (none)', ar: 'قطع (بلا)', tr: 'Kes (yok)' },
+  transitionFade: { en: 'Fade', ar: 'تلاشٍ', tr: 'Solma' },
+  transitionSlide: { en: 'Slide', ar: 'انزلاق', tr: 'Kaydırma' },
+  transitionWipe: { en: 'Wipe', ar: 'مسح', tr: 'Silme' },
+  transitionDuration: { en: 'Transition time', ar: 'زمن الانتقال', tr: 'Geçiş süresi' },
   motionTimesHint: { en: 'Times are in seconds from the scene start. This element finishes drawing at {a}s; all shapes finish at {b}s.', ar: 'الأوقات بالثواني من بداية المشهد. هذا العنصر يكتمل رسمه عند {a} ث، وكل الأشكال تكتمل عند {b} ث.', tr: 'Süreler sahne başından itibaren saniyedir. Bu öğenin çizimi {a}s, tüm şekiller {b}s’de biter.' },
   drawnUntil: { en: '• «{name}» is drawn until {t}s', ar: '• «{name}» يُرسم حتى {t} ث', tr: '• «{name}» {t}s’ye kadar çizilir' },
   startAfterAll: { en: 'Start motion after all shapes are drawn ({t}s)', ar: 'ابدأ التحريك بعد رسم كل الأشكال ({t} ث)', tr: 'Tüm şekiller çizildikten sonra başlat ({t}s)' },
