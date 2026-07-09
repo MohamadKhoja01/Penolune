@@ -34,13 +34,24 @@ export class App {
     this.player.renderer.setHandConfig(this.project.hand);
     this.player.renderer.handScale = this.project.handScale ?? 0.62;
     this._watchHand?.();
-    this.selectedId = null;
+    this.selectedIds = [];
     this.defaultColorMode = 'original'; // global: 'original' (colored) | 'mono'
     this._autosaveTimer = null;
   }
 
   get scene() { return this.player.scene; }
+  // Selection is a multi-element set. `selectedId` (the PRIMARY = most recently added) is kept as a
+  // getter/setter so the entire single-select codebase (properties panel, keyboard, history) works
+  // unchanged: reads return the primary, and assigning collapses the selection to that one element.
+  get selectedId() { return this.selectedIds.length ? this.selectedIds[this.selectedIds.length - 1] : null; }
+  set selectedId(id) { this.selectedIds = id == null ? [] : [id]; }
   get selected() { return this.scene?.elements.find((e) => e.id === this.selectedId) || null; }
+  // Every currently-selected element, in selection order (last = primary).
+  selectedElements() {
+    const s = this.scene;
+    if (!s) return [];
+    return this.selectedIds.map((id) => s.elements.find((e) => e.id === id)).filter(Boolean);
+  }
 
   mount() {
     applyDocLang(); // set <html lang/dir> for the saved/default language before first paint
@@ -218,8 +229,24 @@ export class App {
   }
 
   // ---- selection ----
-  select(id) {
-    this.selectedId = id;
+  // Select an element. `additive` (Shift-click) toggles it in/out of the current set; otherwise the
+  // selection is replaced. Passing null clears everything. Single-select is the additive-off path.
+  select(id, { additive = false } = {}) {
+    if (additive && id != null) {
+      const i = this.selectedIds.indexOf(id);
+      if (i >= 0) this.selectedIds.splice(i, 1);
+      else this.selectedIds.push(id);
+    } else {
+      this.selectedId = id;
+    }
+    this.refreshTimeline();
+    this.refreshProperties();
+    this.refreshOverlay();
+  }
+
+  // Replace the selection with an explicit list of ids (used by the marquee/rubber-band).
+  selectMany(ids) {
+    this.selectedIds = [...new Set(ids)];
     this.refreshTimeline();
     this.refreshProperties();
     this.refreshOverlay();
@@ -269,56 +296,65 @@ export class App {
   }
 
   deleteSelected() {
-    if (!this.selectedId) return;
-    this.scene.remove(this.selectedId);
-    this.selectedId = null;
+    const els = this.selectedElements();
+    if (!els.length) return;
+    for (const el of els) this.scene.remove(el.id);
+    this.selectedIds = [];
     this.player.seek(Math.min(this.player.time, this.scene.duration()));
     this.refreshAll();
     this.scheduleAutosave();
   }
 
   duplicateSelected() {
-    const el = this.selected;
-    if (!el) return;
-    const c = new Element({ ...el.toJSON(), id: undefined, x: el.x + 30, y: el.y + 30, name: el.name + t('copySuffix') });
-    this.scene.add(c);
-    this.select(c.id);
+    const els = this.selectedElements();
+    if (!els.length) return;
+    const newIds = [];
+    for (const el of els) {
+      const c = new Element({ ...el.toJSON(), id: undefined, x: el.x + 30, y: el.y + 30, name: el.name + t('copySuffix') });
+      this.scene.add(c);
+      newIds.push(c.id);
+    }
+    this.selectedIds = newIds;
     this.refreshAll();
     this.scheduleAutosave();
   }
 
-  // Nudge the selected element (arrow keys). Move stays within one undo step via the debounced
-  // history in scheduleAutosave, so a burst of arrow presses coalesces like a drag.
+  // Nudge the selected element(s) (arrow keys). Move stays within one undo step via the debounced
+  // history in scheduleAutosave, so a burst of arrow presses — across the whole group — coalesces.
   nudgeSelected(dx, dy) {
-    const el = this.selected;
-    if (!el) return;
-    el.x += dx; el.y += dy;
+    const els = this.selectedElements();
+    if (!els.length) return;
+    for (const el of els) { el.x += dx; el.y += dy; }
     this.player.draw();
     this.refreshOverlay();
     this.scheduleAutosave();
   }
 
-  // Scale the selected element around its center (+/- keys). Clamped so it can't vanish or explode.
+  // Scale the selected element(s) around their own centers (+/- keys). Clamped per element.
   resizeSelected(factor) {
-    const el = this.selected;
-    if (!el || el.scale == null) return;
-    el.scale = Math.max(0.05, Math.min(20, el.scale * factor));
+    const els = this.selectedElements().filter((el) => el.scale != null);
+    if (!els.length) return;
+    for (const el of els) el.scale = Math.max(0.05, Math.min(20, el.scale * factor));
     this.player.draw();
     this.refreshOverlay();
     this.scheduleAutosave();
   }
 
-  // In-memory clipboard (survives scene switches): ⌘C stores the element, ⌘V clones it into the
-  // CURRENT scene, so elements can be moved/copied between scenes.
+  // In-memory clipboard (survives scene switches): ⌘C stores the selected element(s), ⌘V clones them
+  // into the CURRENT scene keeping their relative layout, so groups can be moved/copied across scenes.
   copySelected() {
-    const el = this.selected;
-    if (el) { this._clipboard = el.toJSON(); toast(t('copied'), 'good'); }
+    const els = this.selectedElements();
+    if (els.length) { this._clipboard = els.map((el) => el.toJSON()); toast(t('copied'), 'good'); }
   }
   pasteClipboard() {
-    if (!this._clipboard) return;
-    const c = new Element({ ...this._clipboard, id: undefined, x: (this._clipboard.x || 0) + 30, y: (this._clipboard.y || 0) + 30 });
-    this.scene.add(c);
-    this.select(c.id);
+    if (!this._clipboard || !this._clipboard.length) return;
+    const newIds = [];
+    for (const data of this._clipboard) {
+      const c = new Element({ ...data, id: undefined, x: (data.x || 0) + 30, y: (data.y || 0) + 30 });
+      this.scene.add(c);
+      newIds.push(c.id);
+    }
+    this.selectedIds = newIds;
     this.refreshAll();
     this.scheduleAutosave();
     toast(t('pasted'), 'good');

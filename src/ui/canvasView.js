@@ -56,16 +56,24 @@ export function mountCanvasInteractions(app) {
     return null;
   }
 
-  // click to select / deselect
+  // click to select / deselect. Shift-click toggles an element in/out of a multi-selection; a drag
+  // starting on empty space draws a rubber-band marquee that selects everything it touches.
   stage.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.handle')) return; // handled by handle drag
     const { x, y } = toCanvas(e.clientX, e.clientY);
     const hit = hitTest(x, y);
     if (hit) {
-      app.select(hit.id);
-      startMove(e, hit);
+      if (e.shiftKey) {
+        app.select(hit.id, { additive: true }); // toggle membership; no drag on a shift-click
+      } else {
+        // Clicking a member of the current group keeps the group (so it moves together); clicking
+        // anything else selects just that element. Either way the drag then moves the selection.
+        if (!app.selectedIds.includes(hit.id)) app.select(hit.id);
+        startMove(e, hit);
+      }
     } else {
-      app.select(null);
+      if (!e.shiftKey) app.select(null);
+      startMarquee(e);
     }
   });
 
@@ -89,14 +97,20 @@ export function mountCanvasInteractions(app) {
 
   function startMove(e, el) {
     const start = toCanvas(e.clientX, e.clientY);
+    // Move the whole selection when the grabbed element is part of a multi-selection; otherwise just
+    // this one. `el` is the primary — snapping is computed from it and the same delta shifts the rest,
+    // so single-select behavior is byte-for-byte unchanged.
+    const group = (app.selectedIds.length > 1 && app.selectedIds.includes(el.id))
+      ? app.selectedElements() : [el];
+    const origs = group.map((g) => ({ el: g, ox: g.x, oy: g.y }));
     const ox = el.x, oy = el.y;
     const move = (ev) => {
       const p = toCanvas(ev.clientX, ev.clientY);
-      let nx = ox + (p.x - start.x);
-      let ny = oy + (p.y - start.y);
+      let dx = p.x - start.x;
+      let dy = p.y - start.y;
       if (ev.altKey) { snapGuides = []; }
-      else { const s = computeSnap(el, nx, ny); nx = s.x; ny = s.y; snapGuides = s.guides; }
-      el.x = nx; el.y = ny;
+      else { const s = computeSnap(el, ox + dx, oy + dy); dx = s.x - ox; dy = s.y - oy; snapGuides = s.guides; }
+      for (const o of origs) { o.el.x = o.ox + dx; o.el.y = o.oy + dy; }
       app.player.draw();
       renderOverlay();
     };
@@ -166,12 +180,29 @@ export function mountCanvasInteractions(app) {
     }
   }
 
+  // Screen-space rect (in overlay px) of an element's gapped selection box, accounting for the live
+  // camera zoom and any motion-path displacement. Shared by every selected element's box.
+  function boxRect(el, cam, s) {
+    const b = el.bounds();
+    let bx = b.x, by = b.y;
+    if (el.motion && el.motion.on && el.posAt) {
+      const mp = el.posAt(app.player.time);
+      bx += mp.x - el.x;
+      by += mp.y - el.y;
+    }
+    const tx1 = (bx - cam.cx) * cam.scale + app.project.width / 2;
+    const ty1 = (by - cam.cy) * cam.scale + app.project.height / 2;
+    const tx2 = (bx + b.w - cam.cx) * cam.scale + app.project.width / 2;
+    const ty2 = (by + b.h - cam.cy) * cam.scale + app.project.height / 2;
+    const GAP = 10; // constant screen-px gap so the box sits an even distance from the art
+    return { left: tx1 * s - GAP, top: ty1 * s - GAP, width: (tx2 - tx1) * s + 2 * GAP, height: (ty2 - ty1) * s + 2 * GAP };
+  }
+
   function renderOverlay() {
     overlay.innerHTML = '';
     drawSnapGuides();
-    const el = app.selected;
-    if (!el) return;
-    const b = el.bounds();
+    const els = app.selectedElements();
+    if (!els.length) return;
     const s = liveScale();
 
     const sc = app.scene;
@@ -181,33 +212,19 @@ export function mountCanvasInteractions(app) {
       ? app.player.renderer.getCameraTransform(sc, app.player.time, sched)
       : { scale: 1.0, cx: app.project.width / 2, cy: app.project.height / 2 };
 
-    let bx = b.x;
-    let by = b.y;
-    if (el.motion && el.motion.on && el.posAt) {
-      const mp = el.posAt(app.player.time);
-      bx += mp.x - el.x;
-      by += mp.y - el.y;
+    // A selection box around EVERY selected element.
+    for (const el of els) {
+      const r = boxRect(el, cam, s);
+      overlay.appendChild(h('div', { class: 'selbox', style: {
+        left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+      } }));
     }
 
-    // Transform bbox top-left to zoomed project coords:
-    const tx1 = (bx - cam.cx) * cam.scale + app.project.width / 2;
-    const ty1 = (by - cam.cy) * cam.scale + app.project.height / 2;
-
-    // Transform bbox bottom-right to zoomed project coords:
-    const tx2 = (bx + b.w - cam.cx) * cam.scale + app.project.width / 2;
-    const ty2 = (by + b.h - cam.cy) * cam.scale + app.project.height / 2;
-
-    // Constant gap in SCREEN pixels, so the box sits a clear, even distance from the art
-    // no matter the element's scale or the canvas zoom.
-    const GAP = 10;
-    const left = tx1 * s - GAP;
-    const top = ty1 * s - GAP;
-    const width = (tx2 - tx1) * s + 2 * GAP;
-    const height = (ty2 - ty1) * s + 2 * GAP;
-    const box = h('div', { class: 'selbox', style: {
-      left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
-    } });
-    overlay.appendChild(box);
+    // Resize/rotate handles, the quick toolbar and motion-path editing apply to a SINGLE selection
+    // only — with a group selected we keep just the boxes (a drag moves them together).
+    if (els.length !== 1) return;
+    const el = app.selected;
+    const { left, top, width, height } = boxRect(el, cam, s);
 
     // scale handle (bottom-right of the gapped box)
     const sh = h('div', { class: 'handle', title: t('resize'), style: { left: `${left + width}px`, top: `${top + height}px` } });
@@ -329,6 +346,48 @@ export function mountCanvasInteractions(app) {
       window.removeEventListener('pointerup', up);
       app.refreshProperties();
       app.scheduleAutosave();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  // Rubber-band selection: drag on empty canvas to draw a rectangle; every element whose box it
+  // touches becomes selected. The camera is never zoomed while editing (playback is paused), so
+  // screen = project × liveScale with no camera term — matching drawSnapGuides.
+  function startMarquee(e) {
+    const startP = toCanvas(e.clientX, e.clientY);
+    let curP = startP;
+    const box = document.createElement('div');
+    box.className = 'marquee';
+    overlay.appendChild(box);
+    const paint = () => {
+      const s = liveScale();
+      const x1 = Math.min(startP.x, curP.x), y1 = Math.min(startP.y, curP.y);
+      const x2 = Math.max(startP.x, curP.x), y2 = Math.max(startP.y, curP.y);
+      box.style.left = `${x1 * s}px`;
+      box.style.top = `${y1 * s}px`;
+      box.style.width = `${(x2 - x1) * s}px`;
+      box.style.height = `${(y2 - y1) * s}px`;
+    };
+    paint();
+    const move = (ev) => { curP = toCanvas(ev.clientX, ev.clientY); paint(); };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const x1 = Math.min(startP.x, curP.x), y1 = Math.min(startP.y, curP.y);
+      const x2 = Math.max(startP.x, curP.x), y2 = Math.max(startP.y, curP.y);
+      box.remove();
+      // A tiny drag is really just an empty-space click (deselect already happened) — ignore it.
+      if (Math.abs(x2 - x1) < 5 && Math.abs(y2 - y1) < 5) return;
+      const time = app.player.time;
+      const ids = app.scene.elements.filter((el) => {
+        const b = el.bounds();
+        let dx = 0, dy = 0;
+        if (el.motion && el.motion.on && el.posAt) { const mp = el.posAt(time); dx = mp.x - el.x; dy = mp.y - el.y; }
+        const bx = b.x + dx, by = b.y + dy;
+        return bx < x2 && bx + b.w > x1 && by < y2 && by + b.h > y1; // box intersection
+      }).map((el) => el.id);
+      app.selectMany(ids);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

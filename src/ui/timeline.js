@@ -61,8 +61,8 @@ export function buildTimeline(app) {
       // tablets/phones as well as mouse/pen. touch-action:none stops the drag from scrolling the list.
       const handle = h('span', { class: 'drag-handle', title: t('dragReorder'), style: { touchAction: 'none', cursor: 'grab' } }, '⠿');
       const tr = h('div', {
-        class: 'track' + (el.id === app.selectedId ? ' selected' : ''),
-        onClick: () => app.select(el.id),
+        class: 'track' + (app.selectedIds.includes(el.id) ? ' selected' : ''),
+        onClick: (e) => app.select(el.id, { additive: e.shiftKey }),
       },
         handle,
         thumb(el),

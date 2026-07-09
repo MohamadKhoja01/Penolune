@@ -102,6 +102,7 @@ button { font-family: inherit; cursor: pointer; }
 }
 .overlay .selbox { position: absolute; border: 1.5px dashed var(--accent); pointer-events: none; }
 .overlay .selbox .mover { position: absolute; inset: 0; pointer-events: auto; cursor: move; }
+.overlay .marquee { position: absolute; border: 1px solid var(--accent); background: rgba(124,92,255,0.12); pointer-events: none; z-index: 6; }
 
 /* quick flip toolbar floating above the selected element */
 .overlay .flipbar { position: absolute; display: flex; gap: 6px; z-index: 6; pointer-events: none; }
