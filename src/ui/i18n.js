@@ -179,6 +179,9 @@ export function tname(name, assetId) {
 
 // ---- The string table ----
 const D = {
+  // meta — text direction of the current language, usable directly as a CSS `direction` value
+  // (several panels read t('dir') === 'rtl' to pick RTL-specific copy)
+  dir: { en: 'ltr', ar: 'rtl', tr: 'ltr' },
   // brand / header
   tagline: { en: 'Whiteboard animation studio', ar: 'استوديو رسوم الوايت بورد', tr: 'Beyaz tahta animasyon stüdyosu' },
   language: { en: 'Language', ar: 'اللغة', tr: 'Dil' },
@@ -346,7 +349,7 @@ const D = {
   slower: { en: 'Slower', ar: 'أبطأ', tr: 'Daha yavaş' },
   faster: { en: 'Faster', ar: 'أسرع', tr: 'Daha hızlı' },
   drawSpeed: { en: 'Draw speed', ar: 'سرعة الرسم', tr: 'Çizim hızı' },
-   speedSlow2: { en: 'Slowest', ar: 'أبطأ جداً', tr: 'En yavaş' },
+  speedSlow2: { en: 'Slowest', ar: 'أبطأ جداً', tr: 'En yavaş' },
   speedSlow: { en: 'Slow', ar: 'بطيء', tr: 'Yavaş' },
   speedNormal: { en: 'Normal', ar: 'عادي', tr: 'Normal' },
   speedFast: { en: 'Fast', ar: 'سريع', tr: 'Hızlı' },
@@ -521,6 +524,8 @@ const D = {
   modelGemini35Pro: { en: 'Gemini 3.5 Pro (High intelligence)', ar: 'Gemini 3.5 Pro (ذكاء عالي)', tr: 'Gemini 3.5 Pro (Yüksek Zeka)' },
   modelGemini25Flash: { en: 'Gemini 2.5 Flash (Legacy)', ar: 'Gemini 2.5 Flash (قديم)', tr: 'Gemini 2.5 Flash (Eski)' },
   modelGemini25Pro: { en: 'Gemini 2.5 Pro (Legacy)', ar: 'Gemini 2.5 Pro (قديم)', tr: 'Gemini 2.5 Pro (Eski)' },
+  modelGemini15Flash: { en: 'Gemini 1.5 Flash (Legacy)', ar: 'Gemini 1.5 Flash (قديم)', tr: 'Gemini 1.5 Flash (Eski)' },
+  modelGemini15Pro: { en: 'Gemini 1.5 Pro (Legacy)', ar: 'Gemini 1.5 Pro (قديم)', tr: 'Gemini 1.5 Pro (Eski)' },
   modelOpenAi56Sol: { en: 'GPT-5.6 Sol (Recommended / Fast)', ar: 'GPT-5.6 Sol (سريع / موصى به)', tr: 'GPT-5.6 Sol (Önerilen / Hızlı)' },
   modelOpenAiMini: { en: 'GPT-4o Mini (Legacy)', ar: 'GPT-4o Mini (قديم)', tr: 'GPT-4o Mini (Eski)' },
   modelOpenAiPro: { en: 'GPT-4o (Legacy)', ar: 'GPT-4o (قديم)', tr: 'GPT-4o (Eski)' },
@@ -641,6 +646,7 @@ const D = {
   circle: { en: 'Circle', ar: 'دائرة', tr: 'Daire' },
   triangle: { en: 'Triangle', ar: 'مثلث', tr: 'Üçgen' },
   star: { en: 'Star', ar: 'نجمة', tr: 'Yıldız' },
+  heart: { en: 'Heart', ar: 'قلب', tr: 'Kalp' },
   line: { en: 'Line', ar: 'خط', tr: 'Çizgi' },
   arrow: { en: 'Arrow', ar: 'سهم', tr: 'Ok' },
 
