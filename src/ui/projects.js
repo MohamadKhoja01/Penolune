@@ -2,7 +2,7 @@
 // lightweight index (thumbnails + metadata) so it opens instantly, and re-renders in place after
 // every mutation. Creating a new project here saves the current one first, so nothing is ever lost.
 import { h, icon, toast, confirmDialog, studioChooser } from './components.js';
-import { getIndex, getCurrentId, deleteProject, renameProject, saveProject, getBackups } from '../data/projectStore.js';
+import { getIndex, getCurrentId, deleteProject, deleteAllProjects, renameProject, saveProject, getBackups } from '../data/projectStore.js';
 import { Project } from '../engine/project.js';
 import { uid } from '../engine/util.js';
 import { t } from './i18n.js';
@@ -19,13 +19,20 @@ export async function showProjects(app) {
     gap: '14px', maxHeight: '60vh', overflowY: 'auto', padding: '4px 2px', marginTop: '10px',
   } });
 
+  // "Delete all" clears the whole gallery in one tap; hidden while it's empty so it never invites a
+  // no-op. It sits at the start of the footer, apart from Close, as it's a destructive action.
+  const delAllBtn = h('button', { class: 'btn danger', onClick: () => removeAll(app, close, rerender) }, icon('trash', 14), t('deleteAllProjects'));
+
   const box = h('div', { class: 'modal', style: { maxWidth: '760px', width: '92vw' } },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' } },
       h('h2', { style: { margin: 0 } }, t('myProjects')),
       h('button', { class: 'btn primary', onClick: () => newProject(app, close) }, icon('file-plus'), t('newProject')),
     ),
     grid,
-    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onClick: close }, t('close'))),
+    h('div', { class: 'actions', style: { justifyContent: 'space-between' } },
+      delAllBtn,
+      h('button', { class: 'btn ghost', onClick: close }, t('close')),
+    ),
   );
   backdrop.appendChild(box);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
@@ -34,6 +41,7 @@ export async function showProjects(app) {
   async function rerender() {
     const [list, currentId] = await Promise.all([getIndex(), getCurrentId()]);
     grid.innerHTML = '';
+    delAllBtn.classList.toggle('hidden', !list.length);
     if (!list.length) {
       grid.appendChild(h('p', { style: { color: 'var(--text-dim)', gridColumn: '1 / -1', textAlign: 'center' } }, t('noProjects')));
       return;
@@ -127,7 +135,8 @@ async function showBackups(app, p, closeGallery) {
   const close = () => backdrop.remove();
   const rows = list.length
     ? list.map((b) => h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '8px 0', borderBottom: '1px solid var(--border, rgba(255,255,255,0.08))' } },
-        h('span', { style: { fontSize: '13px' } }, `🕘 ${fmtDate(b.ts)} · ${b.data.scenes?.length || 0} ${t('scenesWord')}`),
+        h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px' } },
+          icon('clock', 13), `${fmtDate(b.ts)} · ${b.data.scenes?.length || 0} ${t('scenesWord')}`),
         h('button', { class: 'btn small primary', onClick: async () => {
           await saveProject(b.data, p.thumb);      // overwrite the project record with this snapshot
           await app.openProjectId(p.id);           // load it
@@ -142,21 +151,38 @@ async function showBackups(app, p, closeGallery) {
   document.body.appendChild(backdrop);
 }
 
+// Swap the in-memory project for a brand-new empty one of the chosen studio and register it.
+function applyFreshProject(app, kind, close) {
+  app.project = new Project({ kind });
+  app.player.project = app.project;
+  app.player.setActiveScene(app.project.scenes[0].id);
+  app.audio.unload();
+  app.selectedId = null;
+  app.canvas.width = app.project.width; app.canvas.height = app.project.height;
+  app._fitStage(); app.refreshAll(); app.player.draw();
+  app.initHistory();
+  app.save(true); // register the new project in the index immediately
+  close();
+}
+
 // New project from the gallery: save the current one first (no destructive replace), then let the
 // user pick the studio for the new one.
 function newProject(app, close) {
   app.save(true);
-  studioChooser((kind) => {
-    app.project = new Project({ kind });
-    app.player.project = app.project;
-    app.player.setActiveScene(app.project.scenes[0].id);
-    app.audio.unload();
-    app.selectedId = null;
-    app.canvas.width = app.project.width; app.canvas.height = app.project.height;
-    app._fitStage(); app.refreshAll(); app.player.draw();
-    app.initHistory();
-    app.save(true); // register the new project in the index immediately
-    toast(t('newProjectToast'));
-    close();
+  studioChooser((kind) => { applyFreshProject(app, kind, close); toast(t('newProjectToast')); });
+}
+
+// Delete every saved project at once. The open project is deleted too, so we must NOT save it first
+// (unlike newProject) — instead we wipe the store and immediately start a fresh project, which
+// becomes the single record. The studio chooser can't be dismissed, so a clean project is
+// guaranteed and a stale autosave can't resurrect a deleted one.
+function removeAll(app, close, rerender) {
+  getIndex().then((list) => {
+    if (!list.length) return;
+    confirmDialog(t('deleteAllProjectsConfirm', { n: list.length }), async () => {
+      await deleteAllProjects();
+      toast(t('allProjectsDeleted'), 'good');
+      studioChooser((kind) => applyFreshProject(app, kind, close));
+    });
   });
 }

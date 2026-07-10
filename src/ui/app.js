@@ -4,7 +4,7 @@ import { Element } from '../engine/element.js';
 import { Player } from '../engine/player.js';
 import { AudioManager } from '../engine/audio.js';
 import { saveProject, loadProject, setCurrentId, pushBackup } from '../data/projectStore.js';
-import { toast, studioChooser, confirmDialog } from './components.js';
+import { h, toast, studioChooser, confirmDialog } from './components.js';
 import { buildLibrary } from './library.js';
 import { buildTimeline } from './timeline.js';
 import { buildProperties } from './properties.js';
@@ -432,7 +432,38 @@ export class App {
     this.refreshTransport();
     this.refreshOverlay();
     this.refreshMeta();
+    this.refreshEmptyGuide();
   }
+  // First-time guide shown ON the board while the active scene is empty: a 3-step word walkthrough
+  // plus two real starting points (add text / AI Director). The card sits over the white stage but
+  // lets stage clicks pass through everywhere except its own buttons; it disappears the moment the
+  // scene has an element (every mutation funnels through refreshAll) and returns on empty scenes.
+  refreshEmptyGuide() {
+    const stage = document.getElementById('stage');
+    if (!stage) return;
+    const existing = document.getElementById('empty-guide');
+    const show = !!this.scene && this.scene.elements.length === 0 && !this.player.playing;
+    if (!show) { existing?.remove(); return; }
+    existing?.remove(); // rebuild so a language switch re-translates the card
+    const step = (n, key) => h('div', { class: 'eg-step' },
+      h('span', { class: 'eg-num' }, String(n)),
+      h('span', {}, t(key)),
+    );
+    const guide = h('div', { id: 'empty-guide', class: 'empty-guide' },
+      h('div', { class: 'eg-card' },
+        h('div', { class: 'eg-title' }, t('emptyTitle')),
+        step(1, 'emptyStep1'),
+        step(2, 'emptyStep2'),
+        step(3, 'emptyStep3'),
+        h('div', { class: 'eg-actions' },
+          h('button', { class: 'btn small', onClick: () => import('./library.js').then((m) => m.addTextDialog(this)) }, t('emptyAddText')),
+          h('button', { class: 'btn small primary', onClick: () => import('./aiPanel.js').then((m) => m.showAiPanel(this)) }, t('emptyTryAi')),
+        ),
+      ),
+    );
+    stage.appendChild(guide);
+  }
+
   refreshTimeline() { this._timeline && this._timeline(); }
   refreshProperties() { this._properties && this._properties(); }
   refreshTransport() { this._transport && this._transport(); }

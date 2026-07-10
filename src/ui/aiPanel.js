@@ -1,5 +1,5 @@
 // Renders the optional AI Director modal panel with script editor and builder controls.
-import { h, toast } from './components.js';
+import { h, icon, toast } from './components.js';
 import { t } from './i18n.js';
 import { generateScript, completeJSON, normalizeScene } from '../ai/providers.js';
 import { buildProject, estimateSpeechDuration, generateVoiceoverAudio } from '../ai/builder.js';
@@ -66,6 +66,12 @@ export function showAiPanel(app) {
   const providerModels = modelsList[provider] || [];
   if (provider !== 'custom' && model && !providerModels.some(m => m.id === model)) {
     model = providerModels[0]?.id || '';
+    localStorage.setItem('ai_model', model);
+  }
+  // Default to the provider's recommended model up front so the collapsed settings summary
+  // (provider + model on the accordion header) is accurate on the very first open.
+  if (!model && provider !== 'custom' && providerModels[0]) {
+    model = providerModels[0].id;
     localStorage.setItem('ai_model', model);
   }
 
@@ -143,18 +149,48 @@ export function showAiPanel(app) {
     // --- Header ---
     const header = h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
       h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: '900', color: 'var(--accent)' } }, t('aiDirector')),
-      h('button', { 
-        class: 'btn small', 
-        style: { background: 'transparent', border: 'none', fontSize: '18px', cursor: 'pointer', padding: '0 4px' },
-        onClick: () => { if (modalEl) modalEl.remove(); modalEl = null; } 
-      }, '✕')
+      h('button', {
+        class: 'btn small',
+        title: t('close'),
+        style: { background: 'transparent', border: 'none', cursor: 'pointer', padding: '0 4px' },
+        onClick: () => { if (modalEl) modalEl.remove(); modalEl = null; }
+      }, icon('x', 16))
     );
     container.appendChild(header);
 
-    // --- Phase 1: Input Settings & Prompt ---
+    // --- Phase 1: Prompt first, settings in a collapsed accordion ---
     if (phase === 'input') {
-      const form = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', flex: '1', paddingRight: '4px' } });
-      
+      const form = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', flex: '1', paddingInlineEnd: '4px' } });
+
+      // The prompt comes FIRST — it is the one thing every generation needs. All provider/voice
+      // settings live in a collapsed accordion below, so the Generate button is visible without
+      // scrolling even at 800px viewport height.
+      const promptText = h('textarea', {
+        rows: 5,
+        placeholder: rtl ? 'مثال: اشرح عملية البناء الضوئي في النباتات بشكل مبسط...' : 'Example: Explain photosynthesis in plants in a simple way...',
+        style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)', resize: 'vertical' },
+        onInput: (e) => { prompt = e.target.value; }
+      }, prompt);
+      form.appendChild(h('div', { class: 'field' }, h('label', {}, t('promptLabel') || 'Describe your video concept'), promptText));
+
+      // Settings accordion (provider / key / model / voice / search / style / length). Open state
+      // persists across sessions; when collapsed the header shows the current provider + model.
+      const settingsOpen = localStorage.getItem('ai_settings_open') === '1';
+      const provDisplay = { gemini: 'Google Gemini', openai: 'OpenAI ChatGPT', claude: 'Anthropic Claude', deepseek: 'DeepSeek AI', custom: t('customEndpoint') }[provider] || provider;
+      const settingsBody = h('div', { style: { display: settingsOpen ? 'flex' : 'none', flexDirection: 'column', gap: '12px', padding: '2px 12px 12px' } });
+      const settingsHead = h('button', {
+        type: 'button', class: 'acc-head', style: { padding: '10px 12px' },
+        onClick: () => { localStorage.setItem('ai_settings_open', settingsOpen ? '0' : '1'); render(); },
+      },
+        h('span', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px', minWidth: '0' } },
+          h('span', { class: 'acc-title' }, t('aiSettings')),
+          settingsOpen ? null : h('span', { style: { fontSize: '11px', color: 'var(--text-dim)', fontWeight: '400' } },
+            t('aiSettingsSummary', { provider: provDisplay, model: model || '—' })),
+        ),
+        h('span', { class: 'acc-chevron' }, '▾'),
+      );
+      form.appendChild(h('div', { class: 'acc' + (settingsOpen ? '' : ' collapsed'), style: { border: '1px solid var(--border)', borderRadius: '8px' } }, settingsHead, settingsBody));
+
       // Provider selector
       const provSel = h('select', { 
         style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)' },
@@ -172,7 +208,7 @@ export function showAiPanel(app) {
         h('option', { value: 'deepseek', selected: provider === 'deepseek' }, 'DeepSeek AI'),
         h('option', { value: 'custom', selected: provider === 'custom' }, t('customEndpoint') || 'Custom OpenAI Endpoint')
       );
-      form.appendChild(h('div', { class: 'field' }, h('label', {}, t('provider') || 'Provider'), provSel));
+      settingsBody.appendChild(h('div', { class: 'field' }, h('label', {}, t('provider') || 'Provider'), provSel));
 
       // API Key input
       const keyInput = h('input', { 
@@ -182,7 +218,7 @@ export function showAiPanel(app) {
         style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)' },
         onInput: (e) => { apiKey = e.target.value; saveSettings(); }
       });
-      form.appendChild(h('div', { class: 'field' }, h('label', {}, t('apiKey') || 'API Key'), keyInput));
+      settingsBody.appendChild(h('div', { class: 'field' }, h('label', {}, t('apiKey') || 'API Key'), keyInput));
 
       // Custom endpoint (only for custom provider)
       if (provider === 'custom') {
@@ -193,7 +229,7 @@ export function showAiPanel(app) {
           style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)' },
           onInput: (e) => { customEndpoint = e.target.value; saveSettings(); }
         });
-        form.appendChild(h('div', { class: 'field' }, h('label', {}, t('endpointUrl') || 'Endpoint URL'), endInput));
+        settingsBody.appendChild(h('div', { class: 'field' }, h('label', {}, t('endpointUrl') || 'Endpoint URL'), endInput));
       }
 
       // Recommended models are already defined in modelsList at the parent function scope
@@ -225,7 +261,7 @@ export function showAiPanel(app) {
         h('option', { value: 'other', selected: selectedModelOpt === 'other' }, t('otherModelOption'))
       );
 
-      form.appendChild(h('div', { class: 'field' }, h('label', {}, t('modelName') || 'Model'), modelSelect));
+      settingsBody.appendChild(h('div', { class: 'field' }, h('label', {}, t('modelName') || 'Model'), modelSelect));
 
       // Show custom model text input if 'other' is selected or custom provider is selected
       if (selectedModelOpt === 'other' || provider === 'custom') {
@@ -236,7 +272,7 @@ export function showAiPanel(app) {
           style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)', marginTop: '6px' },
           onInput: (e) => { model = e.target.value; saveSettings(); }
         });
-        form.appendChild(h('div', { class: 'field', style: { marginTop: '-4px' } }, h('label', { style: { fontSize: '11px', color: 'var(--text-dim)' } }, t('customModelLabel')), customModelInput));
+        settingsBody.appendChild(h('div', { class: 'field', style: { marginTop: '-4px' } }, h('label', { style: { fontSize: '11px', color: 'var(--text-dim)' } }, t('customModelLabel')), customModelInput));
       }
 
       // Voiceover toggle
@@ -245,7 +281,7 @@ export function showAiPanel(app) {
         checked: isVoiceEnabled,
         onChange: (e) => { isVoiceEnabled = e.target.checked; saveSettings(); }
       });
-      form.appendChild(h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: '8px 0' } },
+      settingsBody.appendChild(h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: '8px 0' } },
         voiceCheck,
         h('span', {}, t('voiceover') || 'Enable Audio Narration (Voiceover)')
       ));
@@ -254,23 +290,23 @@ export function showAiPanel(app) {
       // 'random' (default) lets the AI pick a fitting voice for the video's language; a specific
       // pick is honored whenever the generated video is in that voice's language.
       const langGroupNames = { ar: 'العربية', en: 'English', tr: 'Türkçe' };
-      const genderMark = (g) => (g === 'f' ? '👩' : '👨');
-      // Standout voices lead each group with a ⭐ as a quality hint; the automatic option picks
-      // a random voice from the WHOLE group (natural randomness across every dialect).
+      const genderMark = (g) => (g === 'f' ? (rtl ? '(أنثى)' : '(Female)') : (rtl ? '(ذكر)' : '(Male)'));
+      // Standout voices lead each group with a "[Best]" word marker as a quality hint; the automatic
+      // option picks a random voice from the WHOLE group (natural randomness across every dialect).
       const voiceOption = (v) => h('option', { value: voiceId(v), selected: ttsVoice === voiceId(v) },
-        `${v.top ? '⭐ ' : ''}${genderMark(v.gender)} ${v.label}`);
+        `${v.top ? (rtl ? '[مميز] ' : '[Best] ') : ''}${v.label} ${genderMark(v.gender)}`);
       const voiceSelect = h('select', {
         style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)' },
         onChange: (e) => { ttsVoice = e.target.value; saveSettings(); }
       },
-        h('option', { value: 'random', selected: ttsVoice === 'random' }, t('voiceRandom') || '🎲 Automatic — a random voice for the language'),
+        h('option', { value: 'random', selected: ttsVoice === 'random' }, t('voiceRandom') || 'Automatic — a random voice for the language'),
         ...Object.entries(VOICE_CATALOG).map(([lg, voices]) =>
           h('optgroup', { label: langGroupNames[lg] || lg },
             ...[...voices].sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0)).map(voiceOption)
           )
         )
       );
-      form.appendChild(h('div', { class: 'field' }, h('label', {}, t('narratorVoice') || 'Narrator voice'), voiceSelect));
+      settingsBody.appendChild(h('div', { class: 'field' }, h('label', {}, t('narratorVoice') || 'Narrator voice'), voiceSelect));
 
       // Smart search toggle
       const searchCheck = h('input', {
@@ -278,7 +314,7 @@ export function showAiPanel(app) {
         checked: isSearchEnabled,
         onChange: (e) => { isSearchEnabled = e.target.checked; saveSettings(); }
       });
-      form.appendChild(h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: '8px 0' } },
+      settingsBody.appendChild(h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: '8px 0' } },
         searchCheck,
         h('span', {}, t('smartSearch') || 'Search the internet & summarize books/articles')
       ));
@@ -295,7 +331,7 @@ export function showAiPanel(app) {
         h('option', { value: 'color', selected: visualStyle === 'color' }, rtl ? 'ملون بالكامل (رسوم ملونة زاهية)' : 'Vivid Color Only (Flat illustrations)'),
         h('option', { value: 'line', selected: visualStyle === 'line' }, rtl ? 'خطي بالكامل (أبيض وأسود مبسط)' : 'Monochrome Line Art Only (Black & White)')
       );
-      form.appendChild(h('div', { class: 'field', style: { marginTop: '8px' } }, h('label', {}, rtl ? 'النمط البصري للرسومات:' : 'Visual Drawing Style:'), styleSelect));
+      settingsBody.appendChild(h('div', { class: 'field', style: { marginTop: '8px' } }, h('label', {}, rtl ? 'النمط البصري للرسومات:' : 'Visual Drawing Style:'), styleSelect));
 
       // Duration selector
       const durationSelect = h('select', {
@@ -310,16 +346,7 @@ export function showAiPanel(app) {
         h('option', { value: 'standard', selected: targetDuration === 'standard' }, t('durationStandard') || 'Standard Video (3 to 5 mins)'),
         h('option', { value: 'youtube', selected: targetDuration === 'youtube' }, t('durationYoutube') || 'YouTube Long Video (8 to 15 mins)')
       );
-      form.appendChild(h('div', { class: 'field', style: { marginTop: '8px' } }, h('label', {}, t('targetVideoLength') || 'Target Video Length:'), durationSelect));
-
-      // Prompt textarea
-      const promptText = h('textarea', { 
-        rows: 5, 
-        placeholder: rtl ? 'مثال: اشرح عملية البناء الضوئي في النباتات بشكل مبسط...' : 'Example: Explain photosynthesis in plants in a simple way...',
-        style: { width: '100%', padding: '8px', borderRadius: '6px', background: 'var(--bg-3)', color: 'var(--text)', border: '1px solid var(--border)', resize: 'vertical' },
-        onInput: (e) => { prompt = e.target.value; }
-      }, prompt);
-      form.appendChild(h('div', { class: 'field' }, h('label', {}, t('promptLabel') || 'Describe your video concept'), promptText));
+      settingsBody.appendChild(h('div', { class: 'field', style: { marginTop: '8px' } }, h('label', {}, t('targetVideoLength') || 'Target Video Length:'), durationSelect));
 
       container.appendChild(form);
 
@@ -446,7 +473,7 @@ export function showAiPanel(app) {
           render();
         }
       },
-        h('option', { value: 'random', selected: ttsVoice === 'random' }, (t('voiceRandom') || 'Automatic — random voice').replace('🎲', '')),
+        h('option', { value: 'random', selected: ttsVoice === 'random' }, t('voiceRandom') || 'Automatic — random voice'),
         ...Object.entries(VOICE_CATALOG).map(([lg, voices]) =>
           h('optgroup', { label: langGroupNames[lg] || lg },
             ...[...voices].sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0)).map(voiceOption)
@@ -625,11 +652,12 @@ export function showAiPanel(app) {
               onInput: (e) => { el.label = e.target.value; }
             }) : null,
             // Delete element
-            h('button', { 
-              class: 'btn small', 
+            h('button', {
+              class: 'btn small',
+              title: t('delete'),
               style: { padding: '4px 6px', background: 'transparent', border: 'none', color: '#ff6b6b' },
               onClick: () => { scene.elements.splice(eIdx, 1); render(); }
-            }, '✕')
+            }, icon('x', 14))
           );
 
           const group = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, elRow);

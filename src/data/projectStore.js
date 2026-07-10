@@ -51,6 +51,20 @@ export async function deleteProject(id) {
   return list;
 }
 
+// Wipe every saved project in one shot: delete each Projects record, clear its rolling backup ring,
+// then empty the index and drop the current pointer. The in-memory project the app currently holds
+// is untouched here — the caller is expected to start a fresh project so a stale autosave can't
+// silently re-register a just-deleted project.
+export async function deleteAllProjects() {
+  const list = await getIndex();
+  for (const e of list) {
+    await deleteProjectDB(e.id).catch(() => {});
+    await saveMeta(`backups:${e.id}`, []).catch(() => {}); // clear that project's backup snapshots
+  }
+  await saveMeta(INDEX_KEY, []);
+  await setCurrentId(null);
+}
+
 // ── Periodic backups ─────────────────────────────────────────────────────────────────────────
 // A rolling ring of recent snapshots per project (newest first, capped), so a fatal mistake can be
 // rolled back even after autosave has overwritten the main record. Stored under backups:<id>.

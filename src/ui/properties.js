@@ -45,12 +45,37 @@ export function buildProperties(app) {
     return h('div', { class: 'field' }, h('label', {}, label), wrap);
   }
 
+  // Section description: one dim, plain-word line under an accordion title explaining what it does.
+  const secDesc = (key) => h('div', { class: 'sec-desc' }, t(key));
+
+  // Pinned two-tab switcher. `tabOverride` remembers a manual switch to the Scene tab while an
+  // element is selected; it resets to the Element tab whenever the selection changes to a new one.
+  let tabOverride = null;
+  let lastSel = undefined;
+  function tabBar(hasEl, activeTab) {
+    const btn = (id, label, disabled) => h('button', {
+      class: 'prop-tab' + (activeTab === id ? ' active' : ''),
+      type: 'button', disabled: disabled ? true : undefined,
+      title: disabled ? t('selectElementHint') : undefined,
+      onClick: () => { if (disabled) return; tabOverride = id; render(); },
+    }, label);
+    return h('div', { class: 'prop-tabs' },
+      btn('element', t('tabElement'), !hasEl),
+      btn('scene', t('tabSceneProject'), false),
+    );
+  }
+
   function render() {
     const keepScroll = panel.scrollTop; // don't jump to top when a control rebuilds the panel
     panel.innerHTML = '';
     requestAnimationFrame(() => { panel.scrollTop = keepScroll; });
     const el = app.selected;
-    if (!el) { renderSceneProps(); return; }
+    const sel = app.selectedId;
+    if (sel !== lastSel) { tabOverride = null; lastSel = sel; } // new selection → back to Element tab
+    const hasEl = !!el;
+    const activeTab = !hasEl ? 'scene' : (tabOverride || 'element');
+    panel.appendChild(tabBar(hasEl, activeTab));
+    if (activeTab !== 'element' || !hasEl) { renderSceneProps(); return; }
 
     // `rebuild` re-renders the panel after the change so discrete controls (speed presets,
     // exit toggle) reflect immediately. Omit it for live sliders so dragging isn't interrupted.
@@ -67,10 +92,13 @@ export function buildProperties(app) {
 
     // Transform
     panel.appendChild(section(t('transform'), [
+      secDesc('descTransform'),
       h('div', { class: 'field row', style: { display: 'flex', gap: '8px' } },
         number('X', Math.round(el.x), (v) => u({ x: v })),
         number('Y', Math.round(el.y), (v) => u({ y: v })),
       ),
+      // Size and rotation stay on their own full-width rows: a range slider can't shrink below its
+      // intrinsic width, so pairing two on one row overflows the 300px panel and clips its content.
       range(t('size'), el.scale, 0.05, 5, 0.01, (v) => u({ scale: v }), '×'),
       range(t('rotation'), el.rotation, -180, 180, 1, (v) => u({ rotation: v }), '°'),
       toggles(t('flip'), [
@@ -106,7 +134,7 @@ export function buildProperties(app) {
     } else if (el.type === 'image') {
       appearance.append(range(t('opacity'), el.opacity, 0, 1, 0.01, (v) => u({ opacity: v })));
     }
-    panel.appendChild(section(t('appearance'), [appearance], { key: 'el-appearance' }));
+    panel.appendChild(section(t('appearance'), [secDesc('descAppearance'), appearance], { key: 'el-appearance' }));
 
     // Animation
     const animOpts = el.type === 'image'
@@ -175,7 +203,7 @@ export function buildProperties(app) {
         ['2.0', '2.0x (' + t('speedVeryFast') + ')'],
       ], (v) => u({ speedMultiplier: parseFloat(v) }, { rebuild: true })),
     ];
-    panel.appendChild(section(t('animTiming'), timingItems, { key: 'el-anim', defaultOpen: false }));
+    panel.appendChild(section(t('animTiming'), [secDesc('descAnimTiming'), ...timingItems], { key: 'el-anim', defaultOpen: false }));
 
     // Keyframes (motion-graphics mode only) — full per-property control across scene time.
     // Each animatable property (scale/opacity/rotation/x/y) owns a track of { t, v, ease } keys
@@ -241,7 +269,7 @@ export function buildProperties(app) {
           ));
         });
       }
-      panel.appendChild(section(t('keyframesSection'), kfItems, { key: 'el-keyframes', defaultOpen: !!el.tracks }));
+      panel.appendChild(section(t('keyframesSection'), [secDesc('descKeyframes'), ...kfItems], { key: 'el-keyframes', defaultOpen: !!el.tracks }));
     }
 
     // Motion path — you set, in absolute scene seconds, exactly WHEN each leg of the journey
@@ -327,7 +355,7 @@ export function buildProperties(app) {
       motionItems.push(h('div', { class: 'field', style: { fontSize: '11px', color: 'var(--text-dim)' } },
         t('motionHint')));
     }
-    panel.appendChild(section(t('motionSection'), motionItems, { key: 'el-motion', defaultOpen: !!el.motion?.on }));
+    panel.appendChild(section(t('motionSection'), [secDesc('descMotion'), ...motionItems], { key: 'el-motion', defaultOpen: !!el.motion?.on }));
 
     // In-place flip — the shape flips on itself (يمين/يسار or أعلى/أسفل) during a time
     // window you choose, the same way as the motion path. No travel; doesn't delay others.
@@ -360,7 +388,7 @@ export function buildProperties(app) {
       spinItems.push(h('div', { class: 'field', style: { fontSize: '11px', color: 'var(--text-dim)' } },
         t('spinHint')));
     }
-    panel.appendChild(section(t('spinSection'), spinItems, { key: 'el-spin', defaultOpen: !!el.spin?.on }));
+    panel.appendChild(section(t('spinSection'), [secDesc('descSpin'), ...spinItems], { key: 'el-spin', defaultOpen: !!el.spin?.on }));
   }
 
   // Scene transition-in controls (type + duration). Returns an array of field nodes so the
@@ -394,7 +422,6 @@ export function buildProperties(app) {
 
   function renderSceneProps() {
     const sc = app.scene;
-    panel.appendChild(h('div', { class: 'no-sel' }, t('noSelection')));
 
     const bgType = getBgType(sc.background);
     const bgColor = getBgColor(sc.background);
@@ -418,6 +445,7 @@ export function buildProperties(app) {
     ];
 
     panel.appendChild(section(t('sceneSection'), [
+      secDesc('descScene'),
       h('div', { class: 'field' }, h('label', {}, t('sceneName')),
         h('input', { type: 'text', value: sc.name, onChange: (e) => { sc.name = e.target.value; app.refreshTimeline(); app.scheduleAutosave(); } })),
       // Scene transition-in — how this scene enters from the previous one (see Renderer.renderComposited).
@@ -531,6 +559,7 @@ export function buildProperties(app) {
     ], { key: 'sc-scene' }));
 
     panel.appendChild(section(t('projectSection'), [
+      secDesc('descProject'),
       h('div', { class: 'field' }, h('label', {}, t('projectName')),
         h('input', { type: 'text', value: app.project.name, onChange: (e) => { app.project.name = e.target.value; app.scheduleAutosave(); } })),
       // The studio is fixed for the project (whiteboard and animation can't be mixed). It's shown
@@ -582,7 +611,7 @@ export function buildProperties(app) {
     } else {
       audioBody.append(h('button', { class: 'btn', onClick: () => uploadAudio(app) }, icon('upload'), t('uploadAudio')));
     }
-    panel.appendChild(section(t('audioSection'), [audioBody], { key: 'sc-audio', defaultOpen: false }));
+    panel.appendChild(section(t('audioSection'), [secDesc('descAudio'), audioBody], { key: 'sc-audio', defaultOpen: false }));
   }
 
   function resize(v) {
@@ -639,7 +668,7 @@ function buildHandGroup(app) {
     onInput: (e) => { const v = parseFloat(e.target.value); app.player.renderer.handScale = v; app.project.handScale = v; out.textContent = `${Math.round(v * 100)}%`; app.player.draw(); app.scheduleAutosave(); } });
   g.append(h('div', { class: 'field', style: { marginTop: '10px' } }, h('label', {}, t('handSize')), h('div', { class: 'field-range' }, slider, out)));
 
-  return section(t('handSection'), [g], { key: 'sc-hand', defaultOpen: false });
+  return section(t('handSection'), [h('div', { class: 'sec-desc' }, t('descHand')), g], { key: 'sc-hand', defaultOpen: false });
 }
 
 // Pick a hand from thousands of online icons (with color), used as a custom hand.

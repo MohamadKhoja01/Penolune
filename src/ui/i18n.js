@@ -206,6 +206,9 @@ const D = {
   duplicated: { en: 'Project duplicated', ar: 'تم تكرار المشروع', tr: 'Proje çoğaltıldı' },
   deleted: { en: 'Project deleted', ar: 'تم حذف المشروع', tr: 'Proje silindi' },
   deleteProjectConfirm: { en: 'Delete "{name}"? This cannot be undone.', ar: 'حذف "{name}"؟ لا يمكن التراجع عن هذا.', tr: '"{name}" silinsin mi? Bu geri alınamaz.' },
+  deleteAllProjects: { en: 'Delete all projects', ar: 'حذف كل المشاريع', tr: 'Tüm projeleri sil' },
+  deleteAllProjectsConfirm: { en: 'Permanently delete all {n} saved projects and their backups? This cannot be undone.', ar: 'حذف كل المشاريع المحفوظة ({n}) ونسخها الاحتياطية نهائياً؟ لا يمكن التراجع عن هذا.', tr: 'Kayıtlı {n} projenin tümü ve yedekleri kalıcı olarak silinsin mi? Bu geri alınamaz.' },
+  allProjectsDeleted: { en: 'All projects deleted', ar: 'تم حذف كل المشاريع', tr: 'Tüm projeler silindi' },
   projectMissing: { en: 'Project not found', ar: 'المشروع غير موجود', tr: 'Proje bulunamadı' },
   projectOpened: { en: 'Opened {name}', ar: 'تم فتح {name}', tr: '{name} açıldı' },
   backups: { en: 'Backups', ar: 'النسخ الاحتياطية', tr: 'Yedekler' },
@@ -530,7 +533,7 @@ const D = {
   modelDeepSeekR1: { en: 'DeepSeek R1 (Reasoner)', ar: 'DeepSeek R1 (استدلال متقدم)', tr: 'DeepSeek R1 (Akıl Yürütme)' },
   voiceover: { en: 'Generate Voiceover Narration', ar: 'توليد تعليق صوتي للمشهد', tr: 'Seslendirme Anlatımı Oluştur' },
   narratorVoice: { en: 'Narrator voice (free)', ar: 'صوت الراوي (مجاني)', tr: 'Anlatıcı sesi (ücretsiz)' },
-  voiceRandom: { en: '🎲 Automatic — a random voice for the language', ar: '🎲 تلقائي — صوت عشوائي مناسب للغة', tr: '🎲 Otomatik — dile uygun rastgele ses' },
+  voiceRandom: { en: 'Automatic — a random voice for the language', ar: 'تلقائي — صوت عشوائي مناسب للغة', tr: 'Otomatik — dile uygun rastgele ses' },
   smartSearch: { en: 'Search the internet & summarize books/articles', ar: 'البحث بالإنترنت وتلخيص المصادر والمقالات', tr: 'İnternette ara ve kitapları/makaleleri özetle' },
   targetVideoLength: { en: 'Target Video Length:', ar: 'طول الفيديو المستهدف:', tr: 'Hedef Video Süresi:' },
   durationShorts: { en: 'Very Short Video (Shorts/Reels - few seconds, 1 scene)', ar: 'فيديو قصير جداً (ريلز/شورتس - ثوانٍ معدودة، مشهد واحد)', tr: 'Çok Kısa Video (Shorts/Reels - birkaç saniye, 1 sahne)' },
@@ -594,7 +597,7 @@ const D = {
   copySuffix: { en: ' (copy)', ar: ' (نسخة)', tr: ' (kopya)' },
   elementsCount: { en: '{n} elements', ar: '{n} عنصر', tr: '{n} öğe' },
   scenesCount: { en: '{n} scenes', ar: '{n} مشهد', tr: '{n} sahne' },
-  totalDuration: { en: '⏱ {dur} total', ar: '⏱ {dur} إجمالي', tr: '⏱ {dur} toplam' },
+  totalDuration: { en: '{dur} total', ar: '{dur} إجمالي', tr: '{dur} toplam' },
   audioDefaultName: { en: 'Audio', ar: 'صوت', tr: 'Ses' },
   resize: { en: 'Resize', ar: 'تغيير الحجم', tr: 'Yeniden boyutlandır' },
   rotate: { en: 'Rotate', ar: 'تدوير', tr: 'Döndür' },
@@ -648,4 +651,66 @@ const D = {
   zoomNever: { en: 'Never Zoom', ar: 'بدون زوم مطلقاً', tr: 'Hiçbir Zaman Yakınlaştırma' },
   enabled: { en: 'Enabled', ar: 'مفعّل', tr: 'Etkin' },
   disabled: { en: 'Disabled', ar: 'معطّل', tr: 'Devre dışı' },
+
+  // ---- UI reorganization (top bar / panels / help) ----
+  // Phase 1 — consolidated top-bar menu
+  menuMain: { en: 'Menu', ar: 'القائمة', tr: 'Menü' },
+
+  // Phase 2 — right panel tabs + section descriptions
+  tabElement: { en: 'Element', ar: 'العنصر', tr: 'Öğe' },
+  tabSceneProject: { en: 'Scene & project', ar: 'المشهد والمشروع', tr: 'Sahne ve proje' },
+  selectElementHint: { en: 'Select an element from the board or the timeline.', ar: 'اختر عنصراً من اللوح أو الخط الزمني.', tr: 'Panodan veya zaman çizelgesinden bir öğe seçin.' },
+  descTransform: { en: 'Position, size, rotation, flip and opacity of the element.', ar: 'موضع العنصر وحجمه ودورانه وقلبه وشفافيته.', tr: 'Öğenin konumu, boyutu, dönüşü, çevrilmesi ve saydamlığı.' },
+  descAppearance: { en: 'Colors, stroke thickness and text styling.', ar: 'الألوان وسُمك الخط وتنسيق النص.', tr: 'Renkler, çizgi kalınlığı ve metin biçimlendirmesi.' },
+  descAnimTiming: { en: 'When the element starts drawing, how long it takes, and when it leaves.', ar: 'متى يبدأ رسم العنصر وكم يستغرق ومتى يختفي.', tr: 'Öğenin ne zaman çizilmeye başladığı, ne kadar sürdüğü ve ne zaman kaybolduğu.' },
+  descKeyframes: { en: 'Animate scale, rotation, opacity and position across time.', ar: 'حرّك الحجم والدوران والشفافية والموضع عبر الزمن.', tr: 'Ölçek, dönüş, saydamlık ve konumu zaman içinde canlandırın.' },
+  descMotion: { en: 'Move the element along a path between points on the board.', ar: 'حرّك العنصر على مسار بين نقاط على اللوح.', tr: 'Öğeyi pano üzerindeki noktalar arasında bir yol boyunca taşıyın.' },
+  descSpin: { en: 'Flip the element in place during a time window you choose.', ar: 'اقلب العنصر في مكانه خلال فترة زمنية تختارها.', tr: 'Öğeyi seçtiğiniz bir zaman aralığında yerinde çevirin.' },
+  descScene: { en: 'Name, background and entrance transition of this scene.', ar: 'اسم المشهد وخلفيته وانتقال دخوله.', tr: 'Bu sahnenin adı, arka planı ve giriş geçişi.' },
+  descProject: { en: 'Studio, canvas size, frame rate and playback speed.', ar: 'الاستوديو وحجم اللوح ومعدل الإطارات وسرعة التشغيل.', tr: 'Stüdyo, tuval boyutu, kare hızı ve oynatma hızı.' },
+  descHand: { en: 'Pick and calibrate the hand that draws on the board.', ar: 'اختر وعايِر اليد التي ترسم على اللوح.', tr: 'Panoya çizen eli seçin ve ayarlayın.' },
+  descAudio: { en: 'Background music or voiceover for the video.', ar: 'موسيقى خلفية أو تعليق صوتي للفيديو.', tr: 'Video için arka plan müziği veya seslendirme.' },
+
+  // Phase 3 — empty-scene guide overlay
+  emptyTitle: { en: 'Your board is empty', ar: 'لوحك فارغ', tr: 'Tahtanız boş' },
+  emptyStep1: { en: 'Pick a drawing from the library on the side, or upload your own image.', ar: 'اختر رسمة من المكتبة الجانبية أو ارفع صورتك.', tr: 'Yandaki kütüphaneden bir çizim seçin veya kendi görselinizi yükleyin.' },
+  emptyStep2: { en: 'Press play to preview the hand drawing your scene.', ar: 'اضغط تشغيل لمعاينة اليد وهي ترسم مشهدك.', tr: 'Elin sahnenizi çizmesini önizlemek için oynat’a basın.' },
+  emptyStep3: { en: 'When you are done, use Export video to save it.', ar: 'عند الانتهاء استخدم «تصدير فيديو» لحفظه.', tr: 'Bittiğinde kaydetmek için Video dışa aktar’ı kullanın.' },
+  emptyAddText: { en: 'Add text', ar: 'أضف نصاً', tr: 'Metin ekle' },
+  emptyTryAi: { en: 'Try the AI Director', ar: 'جرّب المخرج الذكي', tr: 'Yapay Zeka Yönetmenini deneyin' },
+
+  // Phase 4 — timeline collapse / resize
+  timelineCollapse: { en: 'Collapse timeline', ar: 'طيّ الخط الزمني', tr: 'Zaman çizelgesini daralt' },
+  timelineExpand: { en: 'Expand timeline', ar: 'توسيع الخط الزمني', tr: 'Zaman çizelgesini genişlet' },
+  timelineResize: { en: 'Drag to resize the timeline', ar: 'اسحب لتغيير ارتفاع الخط الزمني', tr: 'Zaman çizelgesinin yüksekliğini değiştirmek için sürükleyin' },
+
+  // Phase 5 — library polish
+  libraryHint: { en: 'Click any drawing to add it to the board.', ar: 'انقر أي رسمة لإضافتها إلى اللوح.', tr: 'Panoya eklemek için herhangi bir çizime tıklayın.' },
+  unfavorite: { en: 'Remove from favorites', ar: 'إزالة من المفضلة', tr: 'Favorilerden kaldır' },
+
+  // Phase 6 — help dialog
+  help: { en: 'Help', ar: 'مساعدة', tr: 'Yardım' },
+  helpTitle: { en: 'User guide', ar: 'دليل الاستخدام', tr: 'Kullanım kılavuzu' },
+  helpWhatCanYouDo: { en: 'What you can do', ar: 'ماذا يمكنك أن تفعل', tr: 'Neler yapabilirsiniz' },
+  helpShortcuts: { en: 'Keyboard shortcuts', ar: 'اختصارات لوحة المفاتيح', tr: 'Klavye kısayolları' },
+  helpLibrary: { en: 'Library — click any drawing, character or icon to add it to the board; upload your own image or SVG; or add text.', ar: 'المكتبة — انقر أي رسمة أو شخصية أو أيقونة لإضافتها إلى اللوح؛ ارفع صورتك أو ملف SVG؛ أو أضف نصاً.', tr: 'Kütüphane — panoya eklemek için herhangi bir çizime, karaktere veya simgeye tıklayın; kendi görselinizi veya SVG’nizi yükleyin; ya da metin ekleyin.' },
+  helpWhiteboard: { en: 'Whiteboard — drag to move, use the corner handle to resize and the top handle to rotate; the floating toolbar flips, animates and zooms the selected element.', ar: 'اللوح — اسحب للتحريك، استخدم المقبض الزاوي لتغيير الحجم والمقبض العلوي للتدوير؛ الشريط العائم يقلب ويحرّك ويكبّر العنصر المحدد.', tr: 'Beyaz tahta — taşımak için sürükleyin, boyutlandırmak için köşe tutamacını, döndürmek için üst tutamacı kullanın; kayan araç çubuğu seçili öğeyi çevirir, canlandırır ve yakınlaştırır.' },
+  helpProperties: { en: 'Properties panel — the Element tab controls the selected element; the Scene & project tab controls the scene background, canvas size, drawing hand and audio.', ar: 'لوحة الخصائص — تبويب «العنصر» يتحكم بالعنصر المحدد؛ وتبويب «المشهد والمشروع» يتحكم بخلفية المشهد وحجم اللوح ويد الرسم والصوت.', tr: 'Özellikler paneli — Öğe sekmesi seçili öğeyi kontrol eder; Sahne ve proje sekmesi sahne arka planını, tuval boyutunu, çizen eli ve sesi kontrol eder.' },
+  helpTimeline: { en: 'Timeline — switch and add scenes, reorder elements by dragging, and change how long each is drawn.', ar: 'الخط الزمني — بدّل وأضف المشاهد، أعد ترتيب العناصر بالسحب، وغيّر مدة رسم كل عنصر.', tr: 'Zaman çizelgesi — sahneleri değiştirin ve ekleyin, öğeleri sürükleyerek yeniden sıralayın ve her birinin ne kadar sürede çizileceğini değiştirin.' },
+  helpTransport: { en: 'Transport — play or pause, jump to the start, show or hide the hand, and set the playback speed.', ar: 'شريط التشغيل — شغّل أو أوقف، اقفز للبداية، أظهر أو أخفِ اليد، واضبط سرعة التشغيل.', tr: 'Oynatma çubuğu — oynatın veya duraklatın, başa dönün, eli gösterin veya gizleyin ve oynatma hızını ayarlayın.' },
+  helpAi: { en: 'AI Director — describe a video and let AI write the script, choose visuals and generate a voiceover.', ar: 'المخرج الذكي — صف فيديو ودع الذكاء الاصطناعي يكتب السيناريو ويختار الرسوم ويولّد التعليق الصوتي.', tr: 'Yapay Zeka Yönetmeni — bir videoyu tanımlayın; yapay zeka senaryoyu yazsın, görselleri seçsin ve seslendirme oluştursun.' },
+  helpExport: { en: 'Export — save your work as an MP4 video, a JSON project file, a PNG frame or an SRT subtitle file.', ar: 'التصدير — احفظ عملك كفيديو MP4 أو ملف مشروع JSON أو إطار PNG أو ملف ترجمة SRT.', tr: 'Dışa aktarma — çalışmanızı MP4 video, JSON proje dosyası, PNG kare veya SRT altyazı dosyası olarak kaydedin.' },
+  scPlay: { en: 'Play / pause', ar: 'تشغيل / إيقاف', tr: 'Oynat / duraklat' },
+  scDelete: { en: 'Delete selected element', ar: 'حذف العنصر المحدد', tr: 'Seçili öğeyi sil' },
+  scSave: { en: 'Save the project', ar: 'حفظ المشروع', tr: 'Projeyi kaydet' },
+  scDuplicate: { en: 'Duplicate selected element', ar: 'تكرار العنصر المحدد', tr: 'Seçili öğeyi çoğalt' },
+  scUndoRedo: { en: 'Undo / redo', ar: 'تراجع / إعادة', tr: 'Geri al / yinele' },
+  scCopyPaste: { en: 'Copy / paste element', ar: 'نسخ / لصق العنصر', tr: 'Öğeyi kopyala / yapıştır' },
+  scDeselect: { en: 'Deselect', ar: 'إلغاء التحديد', tr: 'Seçimi kaldır' },
+  scNudge: { en: 'Nudge element (Shift = larger step)', ar: 'تحريك العنصر (Shift = خطوة أكبر)', tr: 'Öğeyi kaydır (Shift = daha büyük adım)' },
+  scResize: { en: 'Grow / shrink element', ar: 'تكبير / تصغير العنصر', tr: 'Öğeyi büyüt / küçült' },
+
+  // Phase 7 — AI Director settings accordion
+  aiSettings: { en: 'AI settings (provider, key, voice)', ar: 'إعدادات الذكاء الاصطناعي (المزوّد والمفتاح والصوت)', tr: 'Yapay zeka ayarları (sağlayıcı, anahtar, ses)' },
+  aiSettingsSummary: { en: 'Provider: {provider} · Model: {model}', ar: 'المزوّد: {provider} · النموذج: {model}', tr: 'Sağlayıcı: {provider} · Model: {model}' },
 };

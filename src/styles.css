@@ -34,18 +34,26 @@ button { font-family: inherit; cursor: pointer; }
 #app { display: flex; flex-direction: column; height: 100vh; }
 
 /* ---------- Top bar ---------- */
+/* Fixed single row that never wraps: the brand can shrink, and the actions cluster stays on one
+   line at 1280px in every language. Kept compact (≤56px tall) to give the board more room. */
 .topbar {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 16px; background: linear-gradient(180deg, #171d26, #11161d);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 14px; min-height: 52px; background: linear-gradient(180deg, #171d26, #11161d);
   border-bottom: 1px solid var(--border);
   /* mode-coloured strip along the top edge — an at-a-glance cue for which studio you're in */
   border-top: 3px solid var(--accent);
 }
-.brand { display: flex; align-items: center; gap: 12px; }
-.brand .logo { display: inline-flex; align-items: center; line-height: 0; }
-.brand h1 { margin: 0; font-size: 18px; font-weight: 900; letter-spacing: .3px; }
-.brand small { color: var(--text-dim); font-size: 12px; }
-.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; }
+.brand .logo { display: inline-flex; align-items: center; line-height: 0; flex: none; }
+.brand h1 { margin: 0; font-size: 17px; font-weight: 900; letter-spacing: .3px; white-space: nowrap; }
+.brand small { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+.topbar-actions { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; flex: 0 0 auto; }
+.topbar .btn { padding: 6px 10px; }
+/* AI Director gets its own accented outline (was a dashed inline style before). */
+.btn.ai-director-btn { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); color: var(--accent); }
+.btn.ai-director-btn:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg-3)); border-color: var(--accent); }
+/* Hide the tagline on narrower screens so the single row never has to wrap. */
+@media (max-width: 1400px) { .brand small { display: none; } }
 
 /* ---------- Buttons ---------- */
 .btn {
@@ -70,7 +78,9 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ---------- Layout ---------- */
 .layout { flex: 1; display: grid; grid-template-columns: 260px 1fr 300px; min-height: 0; }
-.panel { background: var(--panel); overflow-y: auto; }
+/* overflow-x: hidden guards against any single wide control (e.g. a fixed-width slider row) turning
+   into a horizontal scroll that shifts the whole panel sideways and clips its content. */
+.panel { background: var(--panel); overflow-y: auto; overflow-x: hidden; }
 .panel-left { border-left: 1px solid var(--border); }
 .panel-right { border-right: 1px solid var(--border); }
 
@@ -85,6 +95,10 @@ button { font-family: inherit; cursor: pointer; }
 .panel-left > .panel-section:last-child > .lib-grid {                  /* the grid is the scroller */
   flex: 1 1 auto; min-height: 90px; overflow-y: auto; align-content: start; padding-right: 2px;
 }
+/* Every header control above the grid keeps its natural height — only the grid flexes. Without this
+   the source-tabs seg-control (overflow:hidden → flex min-height 0) gets crushed to a thin bar when
+   the panel is short. */
+.panel-left > .panel-section:last-child > :not(.lib-grid) { flex: none; }
 .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 
 /* ---------- Stage ---------- */
@@ -136,6 +150,32 @@ button { font-family: inherit; cursor: pointer; }
 }
 .stage-meta { margin-top: 8px; color: var(--text-dim); font-size: 12px; display: flex; gap: 14px; }
 
+/* ---------- Empty-board first-time guide ---------- */
+/* Sits over the white stage; the container ignores the pointer so canvas clicks still work —
+   only the card's buttons are interactive. */
+.empty-guide {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  pointer-events: none; z-index: 4;
+}
+.empty-guide .eg-card {
+  background: rgba(255, 255, 255, .92); border: 1px solid #dbe2ea; border-radius: 14px;
+  box-shadow: 0 8px 26px rgba(31, 41, 51, .14);
+  padding: 20px 24px; max-width: 400px; width: max-content; max-width: min(400px, 86%);
+  display: flex; flex-direction: column; gap: 10px; color: #1f2933;
+}
+.empty-guide .eg-title { font-size: 16px; font-weight: 900; margin-bottom: 2px; }
+.empty-guide .eg-step { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.55; color: #3c4a59; }
+.empty-guide .eg-num {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; margin-top: 1px;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 800;
+  display: grid; place-items: center;
+}
+.empty-guide .eg-actions { display: flex; gap: 8px; margin-top: 6px; }
+.empty-guide .eg-actions .btn { pointer-events: auto; flex: 1; justify-content: center; }
+/* the guide's plain button sits on a light card — keep it readable there */
+.empty-guide .eg-actions .btn:not(.primary) { background: #f1f5f9; color: #1f2933; border-color: #cbd5e1; }
+.empty-guide .eg-actions .btn:not(.primary):hover { background: #e2e8f0; border-color: #94a3b8; }
+
 /* ---------- Transport ---------- */
 .transport {
   display: flex; align-items: center; gap: 10px; padding: 8px 14px;
@@ -152,8 +192,14 @@ button { font-family: inherit; cursor: pointer; }
 .play-btn:hover { filter: brightness(1.1); }
 
 /* ---------- Timeline ---------- */
-.timeline { height: 220px; background: var(--bg-2); display: flex; flex-direction: column; overflow: hidden; }
-.timeline-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.timeline { height: 180px; background: var(--bg-2); display: flex; flex-direction: column; overflow: hidden; position: relative; flex: none; }
+/* slim grab area along the top edge for resizing the timeline */
+.tl-resize { flex: none; height: 6px; cursor: ns-resize; touch-action: none; background: transparent; transition: background .15s; }
+.tl-resize:hover, .tl-resize:active { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.timeline.tl-collapsed { height: auto; }
+.timeline.tl-collapsed .tl-resize { display: none; }
+.timeline-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 12px 6px; border-bottom: 1px solid var(--border); }
+.timeline.tl-collapsed .timeline-head { border-bottom: none; padding-top: 6px; }
 .timeline-head h3 { margin: 0; font-size: 13px; }
 .scene-tabs { display: flex; gap: 6px; align-items: center; overflow-x: auto; padding: 6px 12px; border-bottom: 1px solid var(--border-soft); }
 .scene-tab {
@@ -161,8 +207,9 @@ button { font-family: inherit; cursor: pointer; }
   font-size: 12px; white-space: nowrap; display: flex; align-items: center; gap: 6px;
 }
 .scene-tab.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, var(--bg-3)); color: #fff; }
-.scene-tab .x { opacity: .5; }
+.scene-tab .x { opacity: .5; display: inline-flex; align-items: center; cursor: pointer; }
 .scene-tab .x:hover { opacity: 1; color: var(--danger); }
+.track .drag-handle .ico, .scene-tab .x .ico { pointer-events: none; }
 .tracks { flex: 1; overflow-y: auto; padding: 6px; }
 .track {
   display: flex; align-items: center; gap: 8px; height: var(--track-h);
@@ -204,8 +251,25 @@ button { font-family: inherit; cursor: pointer; }
 /* ---------- Properties ---------- */
 .prop-group { padding: 12px; border-bottom: 1px solid var(--border-soft); }
 .prop-group h3 { margin: 0 0 10px; font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; }
-.field { margin-bottom: 10px; }
-.field label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
+/* Two-tab switcher pinned to the top of the right panel (Element / Scene & project). */
+.prop-tabs {
+  position: sticky; top: 0; z-index: 3; display: flex; gap: 4px;
+  background: var(--panel); border-bottom: 1px solid var(--border); padding: 6px 6px 0;
+}
+.prop-tab {
+  flex: 1; padding: 8px 6px; font-family: inherit; font-size: 12.5px; font-weight: 700;
+  background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-dim);
+  border-radius: 6px 6px 0 0; cursor: pointer; transition: .15s; white-space: nowrap;
+}
+.prop-tab:hover { color: var(--text); background: var(--bg-2); }
+.prop-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.prop-tab[disabled] { opacity: .4; cursor: not-allowed; }
+/* One-line plain-word explanation under each accordion section title. */
+.sec-desc { font-size: 11px; color: var(--text-dim); line-height: 1.55; margin: -2px 0 8px; }
+.field { margin-bottom: 6px; }
+.field label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 2px; }
+/* paired range sliders (e.g. size + rotation) share a row; the value readout shrinks to fit */
+.field.row .field-range .val { min-width: 32px; }
 .field input[type=text], .field input[type=number], .field select, .field textarea {
   width: 100%; padding: 7px 9px; border-radius: 7px; background: var(--bg); border: 1px solid var(--border);
   color: var(--text); font-family: inherit; font-size: 13px;
@@ -226,18 +290,21 @@ button { font-family: inherit; cursor: pointer; }
 .seg-control button.active { background: var(--accent); color: #fff; }
 
 /* ---------- Collapsible sections (accordion) ---------- */
+/* Headers are normal-case (uppercasing does nothing for Arabic and reads shouty in English) —
+   scanability comes from a brighter color and heavier weight instead. Compact padding keeps the
+   open Element sections within one 800px screen. */
 .acc { border-bottom: 1px solid var(--border-soft); }
 .acc-head {
   display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px;
-  background: none; border: none; color: var(--text-dim); cursor: pointer;
-  padding: 12px; font-family: inherit; font-size: 12px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .5px; text-align: start; transition: .15s;
+  background: none; border: none; color: var(--text); cursor: pointer;
+  padding: 9px 10px; font-family: inherit; font-size: 13px; font-weight: 800;
+  text-align: start; transition: .15s;
 }
-.acc-head:hover { color: var(--text); background: var(--bg-2); }
+.acc-head:hover { color: var(--accent); background: var(--bg-2); }
 .acc-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acc-chevron { transition: transform .2s; font-size: 11px; opacity: .7; }
 .acc.collapsed .acc-chevron { transform: rotate(-90deg); }
-.acc-body { padding: 0 12px 12px; }
+.acc-body { padding: 0 10px 8px; }
 .acc.collapsed > .acc-body { display: none; }
 
 /* ---------- Dropdown select & menu ---------- */
@@ -278,6 +345,17 @@ button { font-family: inherit; cursor: pointer; }
 .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: 420px; max-width: 90vw; box-shadow: var(--shadow); }
 .modal h2 { margin: 0 0 14px; font-size: 18px; }
 .modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+
+/* ---------- Help dialog ---------- */
+.help-modal { width: 640px; max-width: 92vw; display: flex; flex-direction: column; max-height: 88vh; }
+.help-scroll { overflow-y: auto; padding-inline-end: 4px; }
+.help-heading { margin: 14px 0 8px; font-size: 14px; color: var(--text); font-weight: 700; }
+.help-heading:first-child { margin-top: 0; }
+.help-list { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 7px; }
+.help-list li { font-size: 13px; line-height: 1.6; color: var(--text-dim); }
+.help-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.help-table td { padding: 7px 8px; border-bottom: 1px solid var(--border-soft); vertical-align: top; color: var(--text-dim); }
+.help-table .help-keys { white-space: nowrap; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; width: 40%; }
 
 .hidden { display: none !important; }
 

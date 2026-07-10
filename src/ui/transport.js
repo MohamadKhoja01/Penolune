@@ -1,4 +1,4 @@
-import { h } from './components.js';
+import { h, icon } from './components.js';
 import { t } from './i18n.js';
 
 export function buildTransport(app) {
@@ -9,7 +9,7 @@ export function buildTransport(app) {
     const dur = app.player.duration();
 
     const playBtn = h('button', { class: 'play-btn', title: t('playPause'),
-      onClick: () => { app.player.toggle(); render(); } }, app.player.playing ? '❚❚' : '▶');
+      onClick: () => { app.player.toggle(); render(); } }, icon(app.player.playing ? 'pause' : 'play', 18));
 
     const seek = h('input', {
       id: 'seek-range', type: 'range', min: 0, max: 1000, value: (app.player.time / dur) * 1000 || 0,
@@ -25,7 +25,7 @@ export function buildTransport(app) {
         } else {
           app.player.seek(0);
         }
-      } }, '⏮'),
+      } }, icon('skip-back', 16)),
       playBtn,
       h('div', { class: 'time' }, h('span', { id: 'time-label' }, `${fmt(app.player.time)} / ${fmt(dur)}`)),
       h('div', { class: 'seek' }, seek),
@@ -59,8 +59,8 @@ export function buildTransport(app) {
         }, [
           h('option', { value: '1.0', selected: (app.project.playbackSpeed || 1.0) === 1.0 }, '1x'),
           h('option', { value: '1.5', selected: (app.project.playbackSpeed || 1.0) === 1.5 }, '1.5x'),
-          h('option', { value: '2.0', selected: (app.project.playbackSpeed || 1.0) === 2.0 }, '2x ⚡'),
-          h('option', { value: '3.0', selected: (app.project.playbackSpeed || 1.0) === 3.0 }, '3x ⚡⚡'),
+          h('option', { value: '2.0', selected: (app.project.playbackSpeed || 1.0) === 2.0 }, '2x'),
+          h('option', { value: '3.0', selected: (app.project.playbackSpeed || 1.0) === 3.0 }, '3x'),
         ])
       ),
     );

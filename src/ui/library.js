@@ -69,6 +69,8 @@ export function buildLibrary(app) {
 
     // --- Library source tabs ---
     const libSec = h('div', { class: 'panel-section' });
+    // One-line plain-word hint so a first-time user knows what the grid below does.
+    libSec.appendChild(h('div', { style: { fontSize: '11px', color: 'var(--text-dim)', margin: '0 0 8px', lineHeight: '1.5' } }, t('libraryHint')));
     libSec.appendChild(h('div', { class: 'seg-control', style: { marginBottom: '10px' } },
       h('button', { class: source === 'color' ? 'active' : '', onClick: () => { source = 'color'; render(); } }, t('srcColored')),
       h('button', { class: source === 'line' ? 'active' : '', onClick: () => { source = 'line'; render(); } }, t('srcLine')),
@@ -187,7 +189,7 @@ export function buildLibrary(app) {
         info.textContent = ids.length ? t('resultsCount', { n: ids.length }) : t('noFavYet');
       } }, label);
     const chips = h('div', { style: { display: 'flex', gap: '6px', margin: '6px 0' } },
-      chip(`⭐ ${t('favorites')}`, FAV_KEY), chip(`🕘 ${t('recent')}`, RECENT_KEY));
+      chip([icon('star', 13), ` ${t('favorites')}`], FAV_KEY), chip([icon('clock', 13), ` ${t('recent')}`], RECENT_KEY));
 
     function highlight() {
       searchOpt.hidden = st.cat != null;
@@ -250,12 +252,19 @@ export function buildLibrary(app) {
           if (kind === 'line') imgStyle.filter = 'grayscale(1) brightness(0.35)';
           item.appendChild(h('img', { src: iconUrl(id, kind, kind === 'line' ? '#1f2933' : null), loading: 'lazy', style: imgStyle }));
           // Star toggle (top corner): click stars/unstars without adding the icon to the board.
+          const fav = isFav(kind, id);
           const star = h('button', {
-            class: 'lib-star', title: t('favorite'),
+            class: 'lib-star', title: fav ? t('unfavorite') : t('favorite'),
             style: { position: 'absolute', top: '2px', insetInlineEnd: '2px', border: 'none', background: 'transparent',
-              cursor: 'pointer', fontSize: '13px', lineHeight: '1', padding: '1px', opacity: isFav(kind, id) ? '1' : '0.25' },
-            onClick: (e) => { e.stopPropagation(); const on = toggleFav(kind, id); star.textContent = on ? '★' : '☆'; star.style.opacity = on ? '1' : '0.25'; },
-          }, isFav(kind, id) ? '★' : '☆');
+              cursor: 'pointer', lineHeight: '1', padding: '1px', color: '#e2a400', opacity: fav ? '1' : '0.3' },
+            onClick: (e) => {
+              e.stopPropagation();
+              const on = toggleFav(kind, id);
+              star.innerHTML = ''; star.appendChild(icon(on ? 'star-filled' : 'star', 13));
+              star.style.opacity = on ? '1' : '0.3';
+              star.title = on ? t('unfavorite') : t('favorite');
+            },
+          }, icon(fav ? 'star-filled' : 'star', 13));
           item.appendChild(star);
           frag.appendChild(item);
         }
@@ -311,7 +320,8 @@ export function buildLibrary(app) {
   render();
 }
 
-function addTextDialog(app) {
+// Exported so the empty-board guide on the stage can offer "Add text" directly.
+export function addTextDialog(app) {
   const ta = h('textarea', { placeholder: t('writeHere'), style: { width: '100%', minHeight: '70px', padding: '8px', borderRadius: '8px', background: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: '15px' } });
   const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, t('textLabel')), ta));
   setTimeout(() => ta.focus(), 50);

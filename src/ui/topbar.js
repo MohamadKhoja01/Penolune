@@ -10,31 +10,28 @@ export function buildTopbar(app) {
 
   function render() {
     root.innerHTML = '';
-    // Keep the two everyday actions visible; tuck the rest into a tidy "File" menu so the
-    // top bar stays uncluttered. A language menu lets the whole UI switch live.
+    // Keep only the everyday actions visible around the board; everything rarely used lives in a
+    // single consolidated "Menu". A compact language menu switches the whole UI live and sits last.
     root.append(
-      langMenu(app),
-      h('button', { class: 'btn', title: t('myProjects'), onClick: () => import('./projects.js').then((m) => m.showProjects(app)) }, icon('grid'), t('myProjects')),
-      h('button', { class: 'btn', onClick: () => newProject(app) }, icon('file-plus'), t('newProject')),
       undoRedo(app),
-      studioControls(app),
+      studioBadge(app),
+      h('button', { class: 'btn ai-director-btn', onClick: () => import('./aiPanel.js').then((m) => m.showAiPanel(app)) }, icon('wand'), t('aiDirector')),
+      h('button', { class: 'btn primary', onClick: () => exportVideo(app) }, icon('video'), t('exportVideo')),
       h('button', { class: 'btn', onClick: () => app.save() }, icon('save'), t('save')),
-      menu(h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, icon('folder'), t('file'), '▾'), [
-        { icon: 'folder', label: t('importProject'), onClick: () => importProject(app) },
+      menu(h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, icon('grid'), t('menuMain'), '▾'), [
+        { icon: 'grid', label: t('myProjects'), onClick: () => import('./projects.js').then((m) => m.showProjects(app)) },
+        { icon: 'file-plus', label: t('newProject'), onClick: () => newProject(app) },
+        { icon: 'rotate', label: t('switchStudioShort'), onClick: () => app.switchStudio() },
         '-',
+        { icon: 'folder', label: t('importProject'), onClick: () => importProject(app) },
         { icon: 'video', label: t('exportMp4'), onClick: () => exportVideo(app, 'mp4') },
         { icon: 'download', label: t('exportJSON'), onClick: () => exportJSON(app) },
         { icon: 'image', label: t('savePng'), onClick: () => exportPNG(app) },
         { icon: 'type', label: t('exportSrt'), onClick: () => exportSRT(app) },
+        '-',
+        { icon: 'help', label: t('help'), onClick: () => import('./help.js').then((m) => m.showHelp()) },
       ]),
-      h('button', { 
-        class: 'btn', 
-        style: { border: '1px dashed var(--accent)', color: 'var(--accent)', marginRight: '4px' }, 
-        onClick: () => {
-          import('./aiPanel.js').then((m) => m.showAiPanel(app));
-        } 
-      }, icon('wand'), t('aiDirector')),
-      h('button', { class: 'btn primary', onClick: () => exportVideo(app) }, icon('video'), t('exportVideo')),
+      langMenu(app),
     );
   }
 
@@ -57,24 +54,20 @@ function undoRedo(app) {
   );
 }
 
-// Current-studio badge (color-coded so the two modes are instantly distinguishable) plus a
-// compact button to switch mode (which starts a fresh project — confirmed inside switchStudio).
-function studioControls(app) {
+// Current-studio badge (color-coded so the two modes are instantly distinguishable). It is purely
+// informative; switching modes lives in the consolidated menu (it starts a fresh project).
+function studioBadge(app) {
   const isAnim = app.project.kind === 'animation';
   const tint = isAnim ? '124,92,255' : '56,211,159'; // purple = motion, teal = whiteboard
-  const badge = h('span', {
+  return h('span', {
     style: {
       display: 'inline-flex', alignItems: 'center', gap: '6px',
       padding: '5px 11px', borderRadius: '999px', fontSize: '12px', fontWeight: '700',
       background: `rgba(${tint},0.16)`, color: `rgb(${tint})`, border: `1px solid rgba(${tint},0.45)`,
+      whiteSpace: 'nowrap',
     },
     title: isAnim ? t('motionModeHint') : t('whiteboardModeHint'),
   }, icon(isAnim ? 'video' : 'type', 14), isAnim ? t('modeMotion') : t('modeWhiteboard'));
-
-  const switchBtn = h('button', { class: 'btn', title: isAnim ? t('switchToWhiteboard') : t('switchToMotion'),
-    onClick: () => app.switchStudio() }, icon('rotate', 15), t('switchStudioShort'));
-
-  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', marginInlineEnd: '4px' } }, badge, switchBtn);
 }
 
 // Language picker. Switching re-renders every panel and flips RTL/LTR via the app.
